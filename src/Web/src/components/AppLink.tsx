@@ -1,5 +1,5 @@
 // A react-router link that looks like a Fluent link.
-import { Link as RouterLink, type LinkProps } from 'react-router-dom';
+import { Link as RouterLink, type LinkProps } from 'react-router';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 
 const useStyles = makeStyles({

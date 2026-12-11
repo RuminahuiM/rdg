@@ -1,7 +1,7 @@
 // New, edit and adopt (mockups EditGroup, NewGroup, AdoptGroup). Saves with If-Match; a 412
 // opens the conflict dialog.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
+import { useBlocker, useNavigate, useSearchParams } from 'react-router';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import {
   Button,

@@ -1,5 +1,5 @@
 // Frame of every page: header, paused / read-only banners, navigation, content, toasts.
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
   Button,
   makeStyles,

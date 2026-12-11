@@ -1,6 +1,6 @@
 // Groups: result counts, filters, the table of definitions, and the empty state.
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Button,
   Field,
