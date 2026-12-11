@@ -1,0 +1,122 @@
+# Deploys the bundle from build.yml into a GitHub environment (test). Signs in to Azure with
+# GitHub OIDC: the environment holds the client, tenant and subscription IDs, the state backend
+# and the settings file as variables; there is no secret. Steps: Plan, Apply, DeployCode,
+# DeployWeb, SmokeTest (deploy/Deploy-Rdg.ps1). A plan that replaces or deletes something stops
+# before Apply unless the run allows it. Reference: CI/CD design, "Test deployment".
+name: deploy
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version of the bundle in the rdg-bundle artifact
+        type: string
+        required: true
+      environment:
+        description: GitHub environment to deploy to
+        type: string
+        default: test
+      allow-replace:
+        description: Apply even if the plan replaces or deletes resources (read the plan first)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: deploy ${{ inputs.version }} to ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC sign-in to Azure
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      RDG_ENVIRONMENT: ${{ vars.RDG_ENVIRONMENT }}
+      RDG_BACKEND_RESOURCE_GROUP: ${{ vars.RDG_BACKEND_RESOURCE_GROUP }}
+      RDG_BACKEND_STORAGE_ACCOUNT: ${{ vars.RDG_BACKEND_STORAGE_ACCOUNT }}
+      RDG_VERSION: ${{ inputs.version }}
+      TOFU_VERSION: '1.12.6'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rdg-bundle
+          path: ${{ runner.temp }}/dist
+
+      - name: Check and unpack the bundle
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          mkdir -p "$RUNNER_TEMP/rdg-bundle" "$RUNNER_TEMP/rdg-work"
+          unzip -q "rdg-$RDG_VERSION.zip" -d "$RUNNER_TEMP/rdg-bundle"
+          if [ "$(cat "$RUNNER_TEMP/rdg-bundle/VERSION")" != "$RDG_VERSION" ]; then
+            echo "::error::The bundle reports another version"; exit 1
+          fi
+          echo "RDG $RDG_VERSION, $(grep " rdg-$RDG_VERSION.zip" SHA256SUMS)"
+
+      - name: Settings file from the environment
+        env:
+          RDG_SETTINGS: ${{ vars.RDG_SETTINGS }}
+        run: |
+          set -euo pipefail
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID RDG_ENVIRONMENT RDG_BACKEND_RESOURCE_GROUP RDG_BACKEND_STORAGE_ACCOUNT RDG_SETTINGS; do
+            if [ -z "${!name}" ]; then echo "::error::Variable $name is missing in the environment"; exit 1; fi
+          done
+          printf '%s\n' "$RDG_SETTINGS" > "$RUNNER_TEMP/rdg-work/settings.tfvars"
+
+      - name: Install OpenTofu ${{ env.TOFU_VERSION }}
+        run: |
+          set -euo pipefail
+          base="https://github.com/opentofu/opentofu/releases/download/v$TOFU_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$base/tofu_${TOFU_VERSION}_linux_amd64.zip"
+          curl -sSfLO "$base/tofu_${TOFU_VERSION}_SHA256SUMS"
+          grep " tofu_${TOFU_VERSION}_linux_amd64.zip$" "tofu_${TOFU_VERSION}_SHA256SUMS" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tofu"
+          unzip -o -q "tofu_${TOFU_VERSION}_linux_amd64.zip" tofu -d "$RUNNER_TEMP/tofu"
+          echo "$RUNNER_TEMP/tofu" >> "$GITHUB_PATH"
+
+      - name: Install Az.Accounts
+        shell: pwsh
+        run: Install-PSResource -Name Az.Accounts -Version '[5.0.0,6.0.0)' -TrustRepository -Scope CurrentUser
+
+      - name: Plan
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        env:
+          ALLOW_REPLACE: ${{ inputs.allow-replace }}
+        run: |
+          $guard = if ($env:ALLOW_REPLACE -eq 'true') { @{} } else { @{ FailOnAttention = $true } }
+          ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step Plan -SettingsFile ./settings.tfvars -Environment $env:RDG_ENVIRONMENT `
+            -BackendResourceGroup $env:RDG_BACKEND_RESOURCE_GROUP -BackendStorageAccount $env:RDG_BACKEND_STORAGE_ACCOUNT @guard
+
+      - name: Apply
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        run: |
+          ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step Apply -SettingsFile ./settings.tfvars -Environment $env:RDG_ENVIRONMENT `
+            -BackendResourceGroup $env:RDG_BACKEND_RESOURCE_GROUP -BackendStorageAccount $env:RDG_BACKEND_STORAGE_ACCOUNT
+
+      - name: Deploy runbooks and API
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        run: ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step DeployCode
+
+      - name: Deploy the web app
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        run: ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step DeployWeb
+
+      - name: Smoke test
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        run: ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step SmokeTest

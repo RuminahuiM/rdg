@@ -80,7 +80,7 @@ What has to be documented or changed before the repo goes public (after Phase 8,
 
 **Repo and links**
 
-- [ ] Create the public repo under your GitHub account and put `<owner>/rdg` into `rdgRepository` in `deploy/azure-pipelines.yml` (now `OWNER/rdg`) and into the attestation command in `.github/release-notes.md`
+- [ ] Create the public repo under your GitHub account and put `<owner>/rdg` into `rdgRepository` in `deploy/azure-pipelines.yml` (now `OWNER/rdg`) and into the attestation command in `docs/releases/TEMPLATE.md`
 - [x] Replace the claude.ai links in `docs/README.md`; those pages are private and nobody else can open them
 - [x] Branch protection on `main` with the CI checks required (ruleset in `.github/rulesets/main.json`, see CONTRIBUTING)
 - [ ] Renovate app installed; secret scanning and Dependabot alerts on
@@ -101,7 +101,7 @@ What has to be documented or changed before the repo goes public (after Phase 8,
 - [ ] `LICENSE` (choose one; the release bundle should include it)
 - [ ] `SECURITY.md`: how to report a vulnerability privately
 - [ ] `README.md` for adopters: what RDG does and doesn't do, screenshots of the mock web app, requirements (Entra ID Free; P1 for group-based role assignment; Exchange Online for mail groups), quick start pointing to the install guide, known limits (public endpoints, Exchange roles not scoped to RDG groups)
-- [ ] Changelog or release-notes convention for v1.0.0
+- [x] Release-notes convention: one file per version in `docs/releases/`, merged before the tag
 
 **Results of Phase 8**
 

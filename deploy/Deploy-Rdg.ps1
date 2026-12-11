@@ -6,9 +6,15 @@
     can be read, tested and run by hand.
 .DESCRIPTION
     Runs from an unpacked release bundle (this script lives in <bundle>/deploy), signed in to
-    Azure with Az (the pipeline's AzurePowerShell task does that with the service connection).
+    Azure with Az. Three ways to sign in:
+      Azure DevOps    the pipeline's AzurePowerShell task signs in with the service connection.
+      GitHub Actions  with AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_SUBSCRIPTION_ID set and
+                      id-token: write, the script signs in itself with a fresh OIDC token
+                      (GitHub's tokens last minutes, so every step signs in on its own).
+      By hand         Connect-AzAccount and az login before the first step.
       Plan        tofu init and tofu plan with the settings file; writes the encrypted plan and a
-                  Markdown summary, and warns when the plan replaces or deletes something.
+                  Markdown summary, and warns when the plan replaces or deletes something
+                  (with -FailOnAttention it fails instead, so nothing is applied).
       Apply       tofu apply of that plan; writes the OpenTofu outputs (names, no secrets).
       DeployCode  imports and publishes the runbooks; uploads api.zip and restarts the API.
       DeployWeb   fills staticwebapp.config.json and uploads the web app; the deployment token
@@ -45,7 +51,9 @@ param(
     [string] $OutputsPath = (Join-Path -Path (Get-Location) -ChildPath 'rdg-outputs.json'),
 
     # Smoke test: how long to wait for the API to report the new version.
-    [int] $SmokeTimeoutSeconds = 600
+    [int] $SmokeTimeoutSeconds = 600,
+    # Plan: fail when the plan replaces or deletes something (used where nobody approves the plan).
+    [switch] $FailOnAttention
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,13 +66,25 @@ $PlanPath = [System.IO.Path]::GetFullPath($PlanPath)
 $OutputsPath = [System.IO.Path]::GetFullPath($OutputsPath)
 $version = (Get-Content -Raw -Path (Join-Path -Path $BundlePath -ChildPath 'VERSION')).Trim()
 $infra = Join-Path -Path $BundlePath -ChildPath 'infra'
-$context = Get-AzContext
-if (-not $context) { throw 'Not signed in to Azure (Connect-AzAccount, or run inside the AzurePowerShell task).' }
-
 function Write-Step {
     param([string] $Message)
     Write-Information -MessageData $Message -InformationAction Continue
 }
+
+# GitHub Actions: sign in with a fresh OIDC token from the runner (no secret anywhere).
+$gitHubOidc = [bool]($env:ACTIONS_ID_TOKEN_REQUEST_URL -and $env:AZURE_CLIENT_ID -and -not $env:ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID)
+if ($gitHubOidc) {
+    foreach ($name in @('AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN')) {
+        if (-not [Environment]::GetEnvironmentVariable($name)) { throw "$name is not set; the job needs the environment's variables and id-token: write." }
+    }
+    $idToken = Get-RdgGitHubIdToken -RequestUrl $env:ACTIONS_ID_TOKEN_REQUEST_URL -RequestToken $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN
+    Write-Step "Signing in to Azure with GitHub OIDC (subject $((Get-RdgTokenClaim -Token $idToken).sub))"
+    $null = Connect-AzAccount -ServicePrincipal -ApplicationId $env:AZURE_CLIENT_ID -Tenant $env:AZURE_TENANT_ID `
+        -Subscription $env:AZURE_SUBSCRIPTION_ID -FederatedToken $idToken -ErrorAction Stop
+}
+
+$context = Get-AzContext
+if (-not $context) { throw 'Not signed in to Azure (Connect-AzAccount, or run inside the AzurePowerShell task).' }
 
 function Invoke-Tofu {
     # Runs tofu in infra/ and fails on a non-zero exit code. Output goes to the log.
@@ -98,6 +118,14 @@ function Initialize-Tofu {
         foreach ($name in @('SYSTEM_ACCESSTOKEN', 'SYSTEM_OIDCREQUESTURI')) {
             if (-not [Environment]::GetEnvironmentVariable($name)) { throw "$name is not set; map it in the pipeline step's env." }
         }
+    } elseif ($gitHubOidc) {
+        # GitHub Actions: backend, provider and state key provider fetch their own fresh OIDC
+        # tokens from ACTIONS_ID_TOKEN_REQUEST_URL and _TOKEN.
+        $env:ARM_SUBSCRIPTION_ID = $context.Subscription.Id
+        $env:ARM_TENANT_ID = $context.Tenant.Id
+        $env:ARM_CLIENT_ID = $env:AZURE_CLIENT_ID
+        $env:ARM_USE_OIDC = 'true'
+        $env:ARM_USE_CLI = 'false'
     } else {
         # Azure CLI: current az versions refuse a token request that names both tenant and
         # subscription, which the state key provider sends when ARM_SUBSCRIPTION_ID is set. So
@@ -135,9 +163,16 @@ switch ($Step) {
         $summary = Get-RdgPlanSummary -PlanJson ($json -join "`n")
         $markdown = "$PlanPath.md"
         Set-Content -Path $markdown -Value $summary.Markdown
-        Write-Step "##vso[task.uploadsummary]$markdown"
+        if ($env:GITHUB_STEP_SUMMARY) {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary.Markdown
+        } else {
+            Write-Step "##vso[task.uploadsummary]$markdown"
+        }
         Write-Step "Plan: $($summary.Create) create, $($summary.Update) update, $($summary.Replace) replace, $($summary.Delete) delete"
         if ($summary.Attention -gt 0) {
+            if ($FailOnAttention) {
+                throw "The plan replaces or deletes $($summary.Attention) resource(s), so nothing is applied. Read the plan summary; if the change is intended, run the deployment by hand and allow it."
+            }
             Write-Step "##vso[task.logissue type=warning]The plan replaces or deletes $($summary.Attention) resource(s). Read the summary before approving."
         }
     }
@@ -155,6 +190,10 @@ switch ($Step) {
     'DeployCode' {
         $out = Read-TofuOutput
         $subscription = $context.Subscription.Id
+        # Fetch the storage token first: with GitHub OIDC a new token needs a fresh sign-in
+        # assertion, and that one is only valid for a few minutes.
+        $storageToken = (Get-AzAccessToken -ResourceUrl 'https://storage.azure.com/' -ErrorAction Stop).Token
+        if ($storageToken -is [securestring]) { $storageToken = ConvertFrom-SecureString -SecureString $storageToken -AsPlainText }
         $group = [string]$out.resource_group_name
         $automationId = "/subscriptions/$subscription/resourceGroups/$group/providers/Microsoft.Automation/automationAccounts/$($out.automation_account_name)"
         foreach ($file in Get-ChildItem -Path (Join-Path -Path $BundlePath -ChildPath 'runbooks') -Filter '*.ps1' | Sort-Object -Property Name) {
@@ -165,8 +204,6 @@ switch ($Step) {
         # The Function App runs from packages/api.zip (WEBSITE_RUN_FROM_PACKAGE, set by OpenTofu).
         # Plain REST upload with a token: New-AzStorageContext -UseConnectedAccount starts a background
         # token renewer that kills the whole PowerShell process when the network drops later.
-        $storageToken = (Get-AzAccessToken -ResourceUrl 'https://storage.azure.com/' -ErrorAction Stop).Token
-        if ($storageToken -is [securestring]) { $storageToken = ConvertFrom-SecureString -SecureString $storageToken -AsPlainText }
         $blobUri = "https://$($out.storage_account_name).blob.core.windows.net/packages/api.zip"
         $upload = Invoke-WebRequest -Method PUT -Uri $blobUri -InFile (Join-Path -Path $BundlePath -ChildPath 'api/api.zip') -ContentType 'application/zip' -SkipHttpErrorCheck -Headers @{
             Authorization    = "Bearer $storageToken"
