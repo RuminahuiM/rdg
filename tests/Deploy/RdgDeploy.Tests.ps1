@@ -243,7 +243,7 @@ Describe 'Get-RdgGitHubIdToken' {
     }
 
     It 'fails with a hint when GitHub returns no token' {
-        { Get-RdgGitHubIdToken -RequestUrl 'https://token.actions.example/abc' -RequestToken 't' -Invoke { param($Uri, $Token) [pscustomobject]@{ value = '' } } } |
+        { Get-RdgGitHubIdToken -RequestUrl 'https://token.actions.example/abc' -RequestToken 't' -Invoke { param($Uri, $Token) $null = $Uri, $Token; [pscustomobject]@{ value = '' } } } |
             Should -Throw '*id-token: write*'
     }
 }
