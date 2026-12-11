@@ -13,7 +13,8 @@
       4. creates the state Key Vault (RBAC, purge protection) and the RSA key that encrypts the
          OpenTofu state; you get Key Vault Crypto Officer on the vault for this step only,
       5. creates the pipeline's app registration with a federated credential for the Azure
-         DevOps service connection, or uses an existing service principal (-PipelinePrincipalId),
+         DevOps service connection or a GitHub Actions environment, or uses an existing service
+         principal (-PipelinePrincipalId),
       6. gives the pipeline: Contributor and a conditioned Role Based Access Control
          Administrator on rg-<prefix>-<env>, Storage Blob Data Contributor on the state container
          and Key Vault Crypto User on the state key.
@@ -23,10 +24,14 @@
     The installation's settings file; name_prefix, environment and location are read from it.
     Explicit parameters win.
 .PARAMETER FederationIssuer
-    Issuer of the Azure DevOps service connection (workload identity federation), for example
-    https://vstoken.dev.azure.com/<organization ID>.
+    Issuer of the pipeline's OIDC token (workload identity federation): for an Azure DevOps
+    service connection https://vstoken.dev.azure.com/<organization ID>, for GitHub Actions
+    https://token.actions.githubusercontent.com.
 .PARAMETER FederationSubject
-    Subject of the service connection, for example sc://contoso/rdg/rdg-prod.
+    Subject of the token: for Azure DevOps the service connection, for example
+    sc://contoso/rdg/rdg-prod; for GitHub Actions the environment, for example
+    repo:<owner>@<owner ID>/<repo>@<repo ID>:environment:test (repositories created after
+    2026-07-15 use this immutable form; the job log of deploy.yml prints the subject).
 .PARAMETER LocalOnly
     No Azure DevOps pipeline yet: you run deploy/Deploy-Rdg.ps1 yourself. Instead of a pipeline
     identity, you (the person running this) get write access to the state container and use of
@@ -38,6 +43,10 @@
     ./bootstrap/Initialize-RdgAzure.ps1 -SubscriptionId $sub -SettingsFile ./rdg-prod.tfvars `
         -FederationIssuer 'https://vstoken.dev.azure.com/00000000-0000-0000-0000-000000000000' `
         -FederationSubject 'sc://contoso/rdg/rdg-prod'
+.EXAMPLE
+    ./bootstrap/Initialize-RdgAzure.ps1 -SubscriptionId $sub -SettingsFile ./test.tfvars `
+        -FederationIssuer 'https://token.actions.githubusercontent.com' `
+        -FederationSubject 'repo:contoso@1234/rdg@5678:environment:test'
 #>
 [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'NewPipelineApp')]
 param(
@@ -245,7 +254,8 @@ if ($PSCmdlet.ParameterSetName -eq 'NewPipelineApp') {
         $credentials = @(Get-AzADAppFederatedCredential -ApplicationObjectId $app.Id -ErrorAction SilentlyContinue)
         $match = @($credentials | Where-Object { $_.Issuer -eq $FederationIssuer -and $_.Subject -eq $FederationSubject })
         if ($match.Count -eq 0 -and $PSCmdlet.ShouldProcess($names.PipelineApp, "Add federated credential for $FederationSubject")) {
-            $credentialName = 'azure-devops-' + ([regex]::Replace($FederationSubject.ToLowerInvariant(), '[^a-z0-9]+', '-')).Trim('-')
+            $source = if ($FederationIssuer -eq 'https://token.actions.githubusercontent.com') { 'github-' } else { 'azure-devops-' }
+            $credentialName = $source + ([regex]::Replace($FederationSubject.ToLowerInvariant(), '[^a-z0-9]+', '-')).Trim('-')
             if ($credentialName.Length -gt 120) { $credentialName = $credentialName.Substring(0, 120) }
             [void](New-AzADAppFederatedCredential -ApplicationObjectId $app.Id -Name $credentialName -Issuer $FederationIssuer `
                     -Subject $FederationSubject -Audience 'api://AzureADTokenExchange')
@@ -300,7 +310,8 @@ $heading = if ($WhatIfPreference) { 'Stage 1 (WhatIf): nothing was changed. The 
 $connection = if ($LocalOnly) { '' } else {
     @"
 
-Azure DevOps service connection (workload identity federation, manual):
+Pipeline sign-in (workload identity federation; Azure DevOps service connection or GitHub
+environment variables AZURE_*):
   Subscription ID   $SubscriptionId
   Tenant ID         $tenantId
   Client ID         $pipelineAppId
