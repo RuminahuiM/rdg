@@ -46,6 +46,18 @@ Commits and pull request titles use [Conventional Commits](https://www.conventio
   - `fix(api): return 412 on stale ETag`
   - `docs: add settings reference`
 
+## AI maintenance agent
+
+The maintainer can hand an issue to an AI agent (Claude Code, [ADR 0004](docs/adr/0004-ai-agent-authentication.md)): put the label `auto-maintain` on an open issue you wrote yourself. The workflow `auto-maintain.yml` then:
+
+1. **Checks who started it** (`tools/Test-AgentTrigger.ps1`, with tests): only the event "label `auto-maintain` added", only on an open issue written by the repository owner, only when the owner set the label. Anything else (comments, `@claude`, other labels, issues or labels from other people) skips the agent with a notice in the run.
+2. **Runs the agent** on a branch with the rules in [CLAUDE.md](CLAUDE.md). The agent may read and edit the code and run the checks (`Invoke-Lint.ps1`, `Invoke-Tests.ps1`, the rule conformance suite, the contract and web app checks), nothing else. It must not change workflows, `bootstrap/`, `infra/`, `deploy/`, the license, its own gate or dependencies; those paths are also blocked in its tool permissions. Limits: 60 turns, 45 minutes, one run at a time (a second label while one runs waits; a third replaces the waiting one).
+3. **Opens a pull request.** CI runs on it like on any other. The maintainer reviews and merges or closes it; the agent never merges.
+
+The agent has no GitHub environment and no Azure sign-in. Its job permissions are `contents`, `pull-requests` and `issues` (write) and `id-token: write` for the Claude GitHub App; `main` is protected by the ruleset, so a push to `main` is refused.
+
+Setup (once): install the [Claude GitHub App](https://github.com/apps/claude) on the repository, run `claude setup-token` and store the token as the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (Settings > Secrets and variables > Actions), and create the label `auto-maintain`. The token is never written anywhere else; if it may have leaked, revoke it and create a new one.
+
 ## Never commit
 
 - Secrets of any kind: keys, tokens, connection strings, certificates, passwords. RDG uses managed identities and federation; there should be nothing to commit.
@@ -104,10 +116,11 @@ The areas match the Engine design. One helper per file inside them.
 
 ## Tests
 
+- Run them like CI with `./tools/Invoke-Tests.ps1` (`-Path ./tests/<Area>` for one area).
 - Pester 5. Tests live in `tests/<Area>/`, mirroring the source: `tests/DgEngine/Sync/Get-DgDiff.Tests.ps1`, `tests/Api/...`.
 - Shared test data (invented users and groups) lives in `tests/Fixtures/`.
 - Bootstrap helpers live in `bootstrap/RdgBootstrap.psm1`, tested in `tests/Bootstrap/`. Functions that call Graph take the call as an `-Invoke` script block, so tests need no tenant; the scripts themselves stay thin.
-- Deploy helpers (`deploy/RdgDeploy.psm1`) are tested the same way in `tests/Deploy/`; `tests/Tools/` builds a release bundle and checks its layout and version stamp.
+- Deploy helpers (`deploy/RdgDeploy.psm1`) are tested the same way in `tests/Deploy/`; `tests/Tools/` builds a release bundle and checks its layout and version stamp, and checks the agent's gate with invented events.
 - Unit tests mock the directory and store adapters; they never need a tenant or Azure.
 - Every bug fix comes with a test that fails without the fix.
 - Rule behaviour is tested through the conformance suite in `tests/rules/` (format defined in step 1.1), so a rule case is data, not code. Rules taken from a real tenant are added with the same structure but invented values.
