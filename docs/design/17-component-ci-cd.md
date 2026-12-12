@@ -69,10 +69,21 @@ Runs when a maintainer pushes a tag `vMAJOR.MINOR.PATCH`.
    - **Web app**: the `dist/` folder.
    - **infra/**, **bootstrap/** and **deploy/** as they are.
 3. Stamps the version into all of them (`/api/health` and every run record report it).
-4. Packs `rdg-<version>.zip` (tools/Build-Release.ps1: VERSION, runbooks/, api/api.zip, web/, infra/, bootstrap/, deploy/, examples/), writes `SHA256SUMS`, and adds a GitHub build provenance attestation (`actions/attest`).
-5. Creates a **draft** GitHub release from `.github/release-notes.md`. A maintainer completes the notes, which always state breaking changes, whether stage 2 must be rerun (new tenant grants) and whether the settings file needs new values, then publishes it. Tags with a prerelease part are marked as prereleases.
+4. Packs `rdg-<version>.zip` (tools/Build-Release.ps1: VERSION, runbooks/, api/api.zip, web/, infra/, bootstrap/, deploy/, examples/) and writes `SHA256SUMS` (`build.yml`, kept as the artifact `rdg-bundle`). The bundle is built once; every later job uses this file.
+5. Deploys the bundle to the test environment (`deploy.yml`, see "Test deployment"); the smoke test must pass.
+6. Waits for the maintainer's approval (GitHub environment `release`, required reviewer).
+7. Checks the checksum again, adds a GitHub build provenance attestation (`actions/attest`) and publishes the release with `docs/releases/v<version>.md` as its notes. The notes are written and merged before the tag; they always state breaking changes, whether stage 2 must be rerun (new tenant grants) and whether the settings file needs new values. The release workflow fails early if the file is missing. Tags with a prerelease part are marked as prereleases.
 
-Release candidates (`v1.2.0-rc.1`) go through the same steps and are deployed to the test tenant first.
+Because the version is stamped into the bundle (runbooks, `/api/health`), a bundle from the test deployment can't become a release; the release builds its own and tests it before it is published. Release candidates (`v1.2.0-rc.1`) go through the same steps.
+
+## Test deployment (deploy-test.yml)
+
+The project's own test environment, deployed with GitHub Actions ([ADR 0001](../adr/0001-deploy-test-environment-with-github-actions.md)).
+
+- **Trigger**: the CI on `main` finished green (`workflow_run`), or by hand. Each run builds a pre-release `<next>-dev.<run>` with `build.yml` and deploys it with `deploy.yml`. The workflow checks out the head of `main` (`github.sha`), never a ref from the triggering run; if `main` has moved on since that CI run, it skips, because the CI run of the newer commit deploys it. The build uses no dependency cache (CodeQL `actions/cache-poisoning`).
+- **Sign-in**: GitHub OIDC, no secret. The job runs in the GitHub environment `test` with `id-token: write`; `Deploy-Rdg.ps1` asks the runner for a fresh token in every step (GitHub's tokens last minutes) and signs in Az with it, and OpenTofu (backend, provider, state key provider) uses `ARM_USE_OIDC`. The pipeline identity's federated credential names the environment's subject (`repo:<owner>@<id>/<repo>@<id>:environment:test`).
+- **Settings**: the environment variable `RDG_SETTINGS` holds the settings file; the IDs and the backend are separate variables (CONTRIBUTING, "Test deployment"). No tenant data is in the repository.
+- **Guards**: the environment accepts `main` and `v*` tags only; one deployment at a time (`concurrency`); a plan that replaces or deletes resources stops before Apply (`-FailOnAttention`) unless the run was started by hand with allow-replace; a failed smoke test fails the run.
 
 ## Installation repository
 
@@ -130,5 +141,5 @@ Updates reach adopters only through a release. Adopters can let Renovate watch R
 3. **Infrastructure and code deploy in separate steps** of the same pipeline run, with the same version (best practice; see Principles).
 4. **Private repo first.** Development starts in a private GitHub repo and goes public later. GitHub Actions on private repos has a monthly minutes allowance, which is plenty for this project; release bundles from a private repo need a token to download, so adopters only use public releases.
 5. **The version lives in the DgEngine manifest** (ModuleVersion plus PSData.Prerelease), stamped by the release build into a copy of the sources. Get-DgEngineVersion is exported and is what runbooks, run records and /api/health report, so 1.2.0-rc.1 shows whole everywhere.
-6. **Releases start as drafts.** The workflow can't know breaking changes or new grants, so a maintainer writes those notes before publishing.
+6. **Release notes are written before the tag, and a release is published only after approval.** The workflow can't know breaking changes or new grants, so the maintainer writes `docs/releases/v<version>.md` in a pull request; after the tested bundle passed the smoke test, the maintainer approves the environment `release` and the workflow publishes. (Until 2026-12 releases started as drafts that the maintainer completed.)
 7. **The pipeline template has no external templates.** Adopters copy one file; everything else runs from the bundle (deploy/Deploy-Rdg.ps1), so the steps always match the RDG version being deployed.

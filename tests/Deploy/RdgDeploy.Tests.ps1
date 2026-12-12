@@ -231,3 +231,30 @@ Describe 'Get-RdgAlertReceiverStatus' {
         @(Get-RdgAlertReceiverStatus -ActionGroup @{ properties = @{} }) | Should -HaveCount 0
     }
 }
+
+Describe 'Get-RdgGitHubIdToken' {
+    It 'asks GitHub for a token with the Azure audience and the request token' {
+        $seen = [System.Collections.Generic.List[object]]::new()
+        $invoke = { param($Uri, $Token) $seen.Add(@($Uri, $Token)); [pscustomobject]@{ value = 'eyJ.id.token' } }.GetNewClosure()
+        Get-RdgGitHubIdToken -RequestUrl 'https://token.actions.example/abc?api-version=2.0' -RequestToken 'request-token' -Invoke $invoke |
+            Should -BeExactly 'eyJ.id.token'
+        $seen[0][0] | Should -BeExactly 'https://token.actions.example/abc?api-version=2.0&audience=api%3A%2F%2FAzureADTokenExchange'
+        $seen[0][1] | Should -BeExactly 'request-token'
+    }
+
+    It 'fails with a hint when GitHub returns no token' {
+        { Get-RdgGitHubIdToken -RequestUrl 'https://token.actions.example/abc' -RequestToken 't' -Invoke { param($Uri, $Token) $null = $Uri, $Token; [pscustomobject]@{ value = '' } } } |
+            Should -Throw '*id-token: write*'
+    }
+}
+
+Describe 'Get-RdgTokenClaim' {
+    It 'reads the subject from the payload of a token' {
+        $payload = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('{"sub":"repo:o@1/r@2:environment:test","aud":"api://AzureADTokenExchange"}')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        (Get-RdgTokenClaim -Token "e30.$payload.c2ln").sub | Should -BeExactly 'repo:o@1/r@2:environment:test'
+    }
+
+    It 'refuses something that is not a token' {
+        { Get-RdgTokenClaim -Token 'no-dots' } | Should -Throw '*JSON Web Token*'
+    }
+}

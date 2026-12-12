@@ -33,6 +33,24 @@ Rules that apply throughout:
 | Bypass | Nobody, the owner included | The rules also apply to the maintainer |
 | Merge methods | Squash (default), merge commit, rebase | See the workflow above |
 | Delete head branches after merge | On (Settings > General) | Keeps the branch list short |
+| Environment `test` | Deployment branches and tags: `main` and `v*`; variables below | Only main and release tags reach the test environment |
+| Environment `release` | Required reviewer: the maintainer ("Prevent self-review" off); tags `v*` only | A release is published only after the maintainer approved the tested bundle |
+| Secret scanning, push protection, Dependabot alerts | On (Settings > Advanced Security) | Leaked secrets and known vulnerabilities show up early; Renovate does the updates |
+
+## Test deployment
+
+Every commit on `main` whose CI passed is deployed to the test environment by `deploy-test.yml`: it builds the bundle with a pre-release version (`<next>-dev.<run>`), then runs Plan, Apply, DeployCode, DeployWeb and SmokeTest from `deploy/Deploy-Rdg.ps1`. Only one deployment runs at a time. If the plan replaces or deletes a resource, the run stops before Apply; read the plan summary of that run and, if the change is intended, start the workflow by hand (Actions > deploy-test > Run workflow) with **allow-replace**.
+
+The workflow signs in to Azure with GitHub OIDC: the pipeline identity from bootstrap stage 1 has a federated credential for the subject of the environment `test`. There is no client secret. The test environment's values live in its GitHub environment variables, never in the repository:
+
+| Variable | Content |
+| --- | --- |
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Pipeline identity (client ID printed by stage 1), tenant and subscription |
+| `RDG_ENVIRONMENT` | Environment name as in the settings file, for example `test` |
+| `RDG_BACKEND_RESOURCE_GROUP`, `RDG_BACKEND_STORAGE_ACCOUNT` | OpenTofu backend printed by stage 1 |
+| `RDG_SETTINGS` | The whole settings file (`<environment>.tfvars`); the workflow writes it to a file at run time |
+
+To change a setting, edit `RDG_SETTINGS` (Settings > Environments > test) and run the workflow by hand.
 
 ## Commit messages
 
@@ -165,7 +183,7 @@ Applies to `infra/`.
   - MINOR for new features that keep existing installations working.
   - PATCH for bug fixes.
   - Pre-releases carry a suffix: `-rc.N` for release candidates, `-eval.N` for evaluation builds.
-- A release is a tag `vMAJOR.MINOR.PATCH` on `main`. The tag starts `release.yml`, which runs the full CI, builds the bundle and creates a draft release. The maintainer completes the release notes and publishes it.
+- A release is a tag `vMAJOR.MINOR.PATCH` on `main`. Before tagging, merge the release notes as `docs/releases/v<version>.md` (copy `docs/releases/TEMPLATE.md`). The tag starts `release.yml`: full CI, build the bundle once, deploy it to the test environment with the smoke test, then wait for the maintainer's approval (environment `release`) and publish exactly that bundle with its notes.
 - Commit types point to the next version: `feat` raises MINOR, `fix` raises PATCH, `!` or `BREAKING CHANGE` raises MAJOR.
 - Dependencies are pinned to exact versions (npm lock file, OpenTofu lock file, PowerShell module versions in one place). Renovate proposes updates.
 

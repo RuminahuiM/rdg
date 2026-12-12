@@ -439,6 +439,73 @@ function Get-RdgAlertReceiverStatus {
 
 #endregion
 
+#region GitHub Actions sign-in
+
+function Get-RdgGitHubIdToken {
+    <#
+    .SYNOPSIS
+        A fresh OIDC ID token from GitHub Actions for the Azure token exchange.
+    .DESCRIPTION
+        GitHub issues the token on request (ACTIONS_ID_TOKEN_REQUEST_URL and _TOKEN, present
+        when the job has id-token: write). The token is valid for a few minutes only, so every
+        step asks for its own. Invoke defaults to Invoke-RestMethod.
+    .EXAMPLE
+        Get-RdgGitHubIdToken -RequestUrl $env:ACTIONS_ID_TOKEN_REQUEST_URL -RequestToken $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string] $RequestUrl,
+
+        [Parameter(Mandatory)]
+        [string] $RequestToken,
+
+        [string] $Audience = 'api://AzureADTokenExchange',
+
+        [scriptblock] $Invoke = {
+            param($Uri, $Token)
+            Invoke-RestMethod -Method GET -Uri $Uri -Headers @{ Authorization = "Bearer $Token" }
+        }
+    )
+
+    $separator = if ($RequestUrl.Contains('?')) { '&' } else { '?' }
+    $uri = "$RequestUrl$($separator)audience=$([uri]::EscapeDataString($Audience))"
+    $answer = & $Invoke $uri $RequestToken
+    $value = if ($null -eq $answer) { '' } elseif ($answer -is [System.Collections.IDictionary]) { [string]$answer['value'] } else { [string]$answer.value }
+    if (-not $value) { throw 'GitHub returned no OIDC token; does the job have the permission id-token: write?' }
+    $value
+}
+
+function Get-RdgTokenClaim {
+    <#
+    .SYNOPSIS
+        The claims of a JSON Web Token, without checking its signature (for the log only).
+    .DESCRIPTION
+        Used to print the subject that Azure compares with the federated credential, so a
+        mismatch shows in the log next to Azure's error.
+    .EXAMPLE
+        (Get-RdgTokenClaim -Token $idToken).sub
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [string] $Token
+    )
+
+    $parts = $Token.Split('.')
+    if ($parts.Count -lt 2) { throw 'Not a JSON Web Token' }
+    $payload = $parts[1].Replace('-', '+').Replace('_', '/')
+    switch ($payload.Length % 4) {
+        2 { $payload += '==' }
+        3 { $payload += '=' }
+    }
+    [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+}
+
+#endregion
+
 Export-ModuleMember -Function @(
     'Get-RdgBackendConfig'
     'Get-RdgPlanSummary'
@@ -450,4 +517,6 @@ Export-ModuleMember -Function @(
     'Publish-RdgRunbook'
     'Test-RdgDeployment'
     'Get-RdgAlertReceiverStatus'
+    'Get-RdgGitHubIdToken'
+    'Get-RdgTokenClaim'
 )

@@ -1,0 +1,55 @@
+# Builds the RDG bundle (rdg-<version>.zip and SHA256SUMS) of the caller's commit once and keeps
+# it as the artifact rdg-bundle. Called by deploy-test.yml (pre-release version per commit) and release.yml (the
+# tag's version); everything after this job uses exactly this file. Reference: CI/CD design.
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version stamped into the bundle (SemVer, without the v)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ inputs.version }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4 # the caller's commit (github.sha): main or the release tag
+
+      # No dependency cache: this job runs in privileged contexts (deploy-test after a green CI
+      # on main, release on a tag), and a release build should not depend on cache contents.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the web app
+        working-directory: src/Web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build the bundle
+        shell: pwsh
+        env:
+          RDG_VERSION: ${{ inputs.version }}
+        run: |
+          # renovate: datasource=nuget registryUrl=https://www.powershellgallery.com/api/v2 depName=Microsoft.Graph.Authentication
+          $graphVersion = '2.40.0'
+          $modules = New-Item -Path ./out/modules -ItemType Directory -Force
+          Save-PSResource -Name Microsoft.Graph.Authentication -Version $graphVersion -Path $modules -TrustRepository
+          ./tools/Build-Release.ps1 -Version $env:RDG_VERSION -OutputPath ./out/release `
+            -GraphModulePath ./out/modules/Microsoft.Graph.Authentication
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rdg-bundle
+          path: |
+            out/release/rdg-${{ inputs.version }}.zip
+            out/release/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
