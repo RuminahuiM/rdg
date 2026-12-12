@@ -61,7 +61,7 @@ function Get-Decision {
     $action = Get-Value $payload 'action'
     $labelName = Get-Value $payload 'label', 'name'
     $author = Get-Value $payload 'issue', 'user', 'login'
-    $sender = Get-Value $payload 'sender', 'login'
+    $labelSetBy = Get-Value $payload 'sender', 'login'
     $state = Get-Value $payload 'issue', 'state'
     $pullRequest = Get-Value $payload 'issue', 'pull_request'
 
@@ -70,7 +70,7 @@ function Get-Decision {
     if ($null -ne $pullRequest) { return @($false, 'the label was set on a pull request, not an issue') }
     if ($state -ne 'open') { return @($false, "the issue is '$state', not open") }
     if ($author -ne $Maintainer) { return @($false, "the issue was written by '$author', not by the maintainer") }
-    if ($sender -ne $Maintainer) { return @($false, "the label was set by '$sender', not by the maintainer") }
+    if ($labelSetBy -ne $Maintainer) { return @($false, "the label was set by '$labelSetBy', not by the maintainer") }
     @($true, "the maintainer labelled issue #$(Get-Value $payload 'issue', 'number') with '$Label'")
 }
 
