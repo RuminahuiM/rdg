@@ -1,5 +1,5 @@
-# Builds the RDG bundle (rdg-<version>.zip and SHA256SUMS) once and keeps it as the artifact
-# rdg-bundle. Called by deploy-test.yml (pre-release version per commit) and release.yml (the
+# Builds the RDG bundle (rdg-<version>.zip and SHA256SUMS) of the caller's commit once and keeps
+# it as the artifact rdg-bundle. Called by deploy-test.yml (pre-release version per commit) and release.yml (the
 # tag's version); everything after this job uses exactly this file. Reference: CI/CD design.
 name: build
 
@@ -8,10 +8,6 @@ on:
     inputs:
       version:
         description: Version stamped into the bundle (SemVer, without the v)
-        type: string
-        required: true
-      ref:
-        description: Commit to build
         type: string
         required: true
 
@@ -23,9 +19,7 @@ jobs:
     name: build ${{ inputs.version }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
+      - uses: actions/checkout@v4 # the caller's commit (github.sha): main or the release tag
 
       # No dependency cache: this job runs in privileged contexts (deploy-test after a green CI
       # on main, release on a tag), and a release build should not depend on cache contents.

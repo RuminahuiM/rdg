@@ -51,7 +51,6 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.version.outputs.version }}
-      ref: ${{ github.sha }}
 
   deploy:
     needs: [version, build]

@@ -80,7 +80,7 @@ Because the version is stamped into the bundle (runbooks, `/api/health`), a bund
 
 The project's own test environment, deployed with GitHub Actions ([ADR 0001](../adr/0001-deploy-test-environment-with-github-actions.md)).
 
-- **Trigger**: the CI on `main` finished green (`workflow_run`), or by hand. Each run builds a pre-release `<next>-dev.<run>` with `build.yml` and deploys it with `deploy.yml`.
+- **Trigger**: the CI on `main` finished green (`workflow_run`), or by hand. Each run builds a pre-release `<next>-dev.<run>` with `build.yml` and deploys it with `deploy.yml`. The workflow checks out the head of `main` (`github.sha`), never a ref from the triggering run; if `main` has moved on since that CI run, it skips, because the CI run of the newer commit deploys it. The build uses no dependency cache (CodeQL `actions/cache-poisoning`).
 - **Sign-in**: GitHub OIDC, no secret. The job runs in the GitHub environment `test` with `id-token: write`; `Deploy-Rdg.ps1` asks the runner for a fresh token in every step (GitHub's tokens last minutes) and signs in Az with it, and OpenTofu (backend, provider, state key provider) uses `ARM_USE_OIDC`. The pipeline identity's federated credential names the environment's subject (`repo:<owner>@<id>/<repo>@<id>:environment:test`).
 - **Settings**: the environment variable `RDG_SETTINGS` holds the settings file; the IDs and the backend are separate variables (CONTRIBUTING, "Test deployment"). No tenant data is in the repository.
 - **Guards**: the environment accepts `main` and `v*` tags only; one deployment at a time (`concurrency`); a plan that replaces or deletes resources stops before Apply (`-FailOnAttention`) unless the run was started by hand with allow-replace; a failed smoke test fails the run.
