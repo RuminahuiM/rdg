@@ -1,5 +1,5 @@
 // One group definition: the form for admins, the reader view for readers.
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { Spinner } from '@fluentui/react-components';
 import { useDefinition, useSettings } from '../../api/hooks';
 import { ApiError } from '../../api/client';

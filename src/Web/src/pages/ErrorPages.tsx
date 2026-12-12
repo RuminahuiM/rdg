@@ -1,6 +1,6 @@
 // Access denied, error with correlation ID, not found, and the full-page loading state.
 import { Button, Spinner, makeStyles, tokens } from '@fluentui/react-components';
-import { Link as RouterLink, isRouteErrorResponse, useRouteError } from 'react-router-dom';
+import { Link as RouterLink, isRouteErrorResponse, useRouteError } from 'react-router';
 import { ApiError } from '../api/client';
 import { Header } from '../layout/Header';
 import { CopyButton } from '../components/CopyButton';

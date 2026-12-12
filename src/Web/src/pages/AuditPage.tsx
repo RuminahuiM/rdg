@@ -1,6 +1,6 @@
 // Audit: who changed what and when, for definitions and settings (mockup Audit).
 import { useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { Field, Input, Select, Spinner, makeStyles, tokens } from '@fluentui/react-components';
 import { useAudit, useDefinitions } from '../api/hooks';
 import type { AuditEntry } from '../api/types';
