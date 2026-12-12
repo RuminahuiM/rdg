@@ -216,14 +216,15 @@ switch ($Step) {
         if ([int]$upload.StatusCode -ne 201) { throw "Uploading api.zip failed with HTTP $([int]$upload.StatusCode): $($upload.Content)" }
         $site = "/subscriptions/$subscription/resourceGroups/$group/providers/Microsoft.Web/sites/$($out.function_app_name)"
         [void](Invoke-RdgArmRequest -Method POST -Path "$site/restart?api-version=2024-04-01")
-        # Right after the restart the host isn't up yet and the sync answers 400 "ServiceUnavailable
-        # from host runtime"; retry for up to 5 minutes.
+        # Right after the restart the host isn't up yet and the sync answers 400 "ServiceUnavailable"
+        # or "BadGateway from host runtime" (seen on the first GitHub Actions deployment); retry
+        # for up to 5 minutes.
         for ($attempt = 1; ; $attempt++) {
             try {
                 [void](Invoke-RdgArmRequest -Method POST -Path "$site/syncfunctiontriggers?api-version=2024-04-01")
                 break
             } catch {
-                if ($attempt -ge 10 -or "$_" -notmatch 'ServiceUnavailable|HTTP 5\d\d') { throw }
+                if ($attempt -ge 10 -or "$_" -notmatch 'ServiceUnavailable|BadGateway|HTTP 5\d\d') { throw }
                 Write-Step "The API host is still starting; syncing the triggers again in 30 s ($attempt/10)"
                 Start-Sleep -Seconds 30
             }
