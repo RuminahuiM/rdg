@@ -158,11 +158,9 @@ resource "azurerm_automation_job_schedule" "tick" {
   runbook_name            = azurerm_automation_runbook.this[each.value.runbook].name
   schedule_name           = azurerm_automation_schedule.tick[format("%02d", each.value.offset)].name
 
-  # Keys must be lowercase: Automation stores them lowercased, so "Mode" would show a change
-  # on every plan. PowerShell binds the parameter case-insensitively.
-  parameters = {
-    mode = "Scheduled"
-  }
+  # No parameters: the runbook's Mode defaults to Scheduled. Automation drops job schedule
+  # parameters when the deploy step publishes the runbook, so a parameter here made every
+  # following plan replace all tick links (seen on the first GitHub Actions deployments).
 }
 
 # Weekly certificate renewal, only once the sign-in app exists (bootstrap stage 2).
