@@ -27,11 +27,11 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # No dependency cache: this job runs in privileged contexts (deploy-test after a green CI
+      # on main, release on a tag), and a release build should not depend on cache contents.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: src/Web/package-lock.json
 
       - name: Build the web app
         working-directory: src/Web
