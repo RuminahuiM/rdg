@@ -103,6 +103,7 @@ function Initialize-Tofu {
     $encryption = Get-RdgEncryptionSetting -SettingsText (Get-Content -Raw -Path $Settings)
     $env:TF_VAR_state_key_vault_name = $encryption.state_key_vault_name
     $env:TF_VAR_state_key_name = $encryption.state_key_name
+    $env:TF_VAR_state_key_use_oidc = 'false'
     # OpenTofu (backend, provider and the state key provider) signs in as the pipeline's service
     # principal. In the pipeline, workload identity federation comes from the service connection
     # (ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID, SYSTEM_ACCESSTOKEN, SYSTEM_OIDCREQUESTURI); by hand,
@@ -126,6 +127,8 @@ function Initialize-Tofu {
         $env:ARM_CLIENT_ID = $env:AZURE_CLIENT_ID
         $env:ARM_USE_OIDC = 'true'
         $env:ARM_USE_CLI = 'false'
+        # The state key provider reads use_oidc only from its configuration (OpenTofu 1.12).
+        $env:TF_VAR_state_key_use_oidc = 'true'
     } else {
         # Azure CLI: current az versions refuse a token request that names both tenant and
         # subscription, which the state key provider sends when ARM_SUBSCRIPTION_ID is set. So

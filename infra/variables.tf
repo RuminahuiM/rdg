@@ -191,6 +191,12 @@ variable "state_key_name" {
   default     = "rdg-state"
 }
 
+variable "state_key_use_oidc" {
+  description = "Sign the state key provider in with OIDC (GitHub Actions). Unlike the backend and the provider, the key provider does not read ARM_USE_OIDC, so deploy/Deploy-Rdg.ps1 sets this; false uses the Azure CLI."
+  type        = bool
+  default     = false
+}
+
 variable "pipeline_principal_id" {
   description = "Object ID of the deploy pipeline's service principal (printed by bootstrap stage 1). Gets write access to the packages container; empty skips that assignment."
   type        = string
