@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { RouterProvider, createMemoryRouter } from 'react-router';
 import { createQueryClient, routes } from '../App';
 import { SessionGate } from '../auth/session';
 import { createTestServer } from '../mocks/node';
