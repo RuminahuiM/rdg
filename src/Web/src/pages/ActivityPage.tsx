@@ -1,6 +1,6 @@
 // Activity: every run of the last 30 days, with a side panel for one run (mockup Activity).
 import { useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { Field, Select, Spinner, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { useDefinitions, useRuns } from '../api/hooks';
 import type { Run } from '../api/types';
