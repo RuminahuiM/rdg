@@ -47,7 +47,7 @@ Organisation settings such as the change limit, the pause switch or verbose logg
 
 ## Triggers: tick schedules and sync now
 
-**Tick schedules.** OpenTofu creates 60/tick hourly schedules per runbook, offset evenly (default tick 15 min: starts at :00, :15, :30, :45), each linked with Mode = Scheduled. A scheduled run handles every definition of its provider that is due or has a pending sync-now request.
+**Tick schedules.** OpenTofu creates 60/tick hourly schedules per runbook, offset evenly (default tick 15 min: starts at :00, :15, :30, :45), each linked without parameters, so the runbook's default Mode = Scheduled applies (Automation drops job schedule parameters when a runbook is published again, which made every plan replace the links). A scheduled run handles every definition of its provider that is due or has a pending sync-now request.
 
 **Sync now.** The API does two things:
 
