@@ -40,7 +40,9 @@ rdg/
     rules/             conformance cases: rule, user, expected result
   docs/
   tools/               Invoke-Lint.ps1, build scripts (same commands locally and in CI)
-  .github/workflows/   ci.yml, release.yml (+ pull_request_template.md)
+  .github/workflows/   ci.yml, build.yml, deploy.yml, deploy-test.yml, release.yml, codeql.yml,
+                       auto-maintain.yml, docs.yml (+ pull_request_template.md)
+  mkdocs.yml           documentation site (docs.yml), requirements-docs.txt pins its tools
   renovate.json
 ```
 
@@ -84,6 +86,14 @@ The project's own test environment, deployed with GitHub Actions ([ADR 0001](../
 - **Sign-in**: GitHub OIDC, no secret. The job runs in the GitHub environment `test` with `id-token: write`; `Deploy-Rdg.ps1` asks the runner for a fresh token in every step (GitHub's tokens last minutes) and signs in Az with it, and OpenTofu's backend and provider use `ARM_USE_OIDC`. The state key provider reads `use_oidc` only from its configuration, so the script sets `TF_VAR_state_key_use_oidc=true` (variable `state_key_use_oidc` in `infra/versions.tf`); client, tenant and the token request it takes from the environment like the others. The pipeline identity's federated credential names the environment's subject (`repo:<owner>@<id>/<repo>@<id>:environment:test`).
 - **Settings**: the environment variable `RDG_SETTINGS` holds the settings file; the IDs and the backend are separate variables (CONTRIBUTING, "Test deployment"). No tenant data is in the repository.
 - **Guards**: the environment accepts `main` and `v*` tags only; one deployment at a time (`concurrency`); a plan that replaces or deletes resources stops before Apply (`-FailOnAttention`) unless the run was started by hand with allow-replace; a failed smoke test fails the run.
+
+## Documentation site (docs.yml)
+
+`docs/` is published as a website at <https://ruminahuim.github.io/rdg/> (GitHub Pages, Material for MkDocs).
+
+- **Trigger**: a change to `docs/`, `mkdocs.yml`, `requirements-docs.txt` or the workflow. A pull request only builds the site; `main` builds and deploys it.
+- **Build**: `mkdocs build --strict`, so a broken link or a page missing from the navigation fails the run. `docs/internal/` and the release notes template are excluded.
+- **Deploy**: the GitHub environment `github-pages`, with `pages: write` and `id-token: write` only in that job.
 
 ## Installation repository
 

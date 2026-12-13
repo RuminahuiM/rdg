@@ -1,6 +1,6 @@
 # Documentation
 
-All RDG documentation lives in this folder. Each component design lists its decisions, open questions and later-version notes.
+All RDG documentation lives in this folder and is published at <https://ruminahuim.github.io/rdg/>. Each component design lists its decisions, open questions and later-version notes.
 
 ## Design
 
@@ -19,7 +19,7 @@ Component designs:
 - [CI/CD](design/17-component-ci-cd.md)
 - [Monitoring and Alerting](design/18-component-monitoring-and-alerting.md)
 
-Web app mockups: [design/19-web-app-mockups/](design/19-web-app-mockups/) (one HTML file per screen, for example [Main](design/19-web-app-mockups/Main.dc.html)).
+Web app mockups: [design/19-web-app-mockups/](https://github.com/RuminahuiM/rdg/tree/main/docs/design/19-web-app-mockups) (one HTML file per screen, for example [Main](design/19-web-app-mockups/Main.dc.html)).
 
 ## Operator guides
 

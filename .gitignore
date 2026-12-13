@@ -10,6 +10,9 @@ TestResults/
 node_modules/
 *.tsbuildinfo
 
+# Documentation site build output (mkdocs build)
+site/
+
 # Web app test and mock-build output
 dist-mock/
 test-results/

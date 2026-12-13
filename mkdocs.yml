@@ -1,0 +1,98 @@
+# Documentation site of RDG, published from docs/ to https://ruminahuim.github.io/rdg/ by
+# .github/workflows/docs.yml. Local preview: pip install -r requirements-docs.txt, then mkdocs serve.
+site_name: RDG (Real Dynamic Groups)
+site_description: Rule-based groups for Microsoft 365 that write real member lists. Design, operator guides and decisions.
+site_url: https://ruminahuim.github.io/rdg/
+repo_url: https://github.com/RuminahuiM/rdg
+repo_name: RuminahuiM/rdg
+edit_uri: edit/main/docs/
+docs_dir: docs
+
+theme:
+  name: material
+  logo: https://ruminahuim.github.io/assets/brand/logo.svg
+  favicon: https://ruminahuim.github.io/assets/brand/logo.svg
+  language: en
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+# Same colours as the maintainer's other sites (palette of ruminahuim.github.io)
+extra_css:
+  - https://ruminahuim.github.io/assets/brand/palette.css
+
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - footnotes
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+
+validation:
+  links:
+    anchors: warn
+
+# Working files that are not part of the published documentation
+exclude_docs: |
+  internal/
+  releases/TEMPLATE.md
+
+extra:
+  homepage: https://ruminahuim.github.io/
+
+nav:
+  - Home: README.md
+  - Design:
+      - Solution design: design/01-solution-design.md
+      - Implementation plan: design/02-implementation-plan.md
+      - Engine: design/10-component-engine.md
+      - Runbooks: design/11-component-runbooks.md
+      - API: design/12-component-api.md
+      - Web app: design/13-component-web-app.md
+      - Data model: design/14-component-data-model.md
+      - Identity and access: design/15-component-identity-and-access.md
+      - Infrastructure: design/16-component-infrastructure.md
+      - CI/CD: design/17-component-ci-cd.md
+      - Monitoring and alerting: design/18-component-monitoring-and-alerting.md
+  - Guides:
+      - Install guide: guides/20-install-guide.md
+      - Alert guide: guides/21-alert-guide.md
+  - Decisions:
+      - adr/README.md
+      - Deploy the test environment with GitHub Actions: adr/0001-deploy-test-environment-with-github-actions.md
+      - License MIT: adr/0002-license-mit.md
+      - Branching with GitHub Flow: adr/0003-branching-github-flow.md
+      - AI agent authentication: adr/0004-ai-agent-authentication.md
+  - Releases:
+      - "0.1.0": releases/v0.1.0.md
