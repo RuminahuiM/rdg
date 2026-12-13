@@ -95,4 +95,21 @@ describe('app against the mock API', () => {
     // The page takes the banner's save on its own reload, which can land after the banner is gone.
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Pause all syncing' })).not.toBeChecked());
   });
+
+  it.each(['admin', 'reader'] as const)('shows the installed version on Settings for the %s', async (role) => {
+    ({ stop } = startMockServer({ role }));
+    renderApp('/settings');
+    expect(await screen.findByText('RDG version 0.1.0-dev.6')).toBeInTheDocument();
+  });
+
+  it('shows no version and no error on Settings when the health check fails', async () => {
+    const started = startMockServer();
+    ({ stop } = started);
+    started.mock.failNext('/api/health', 500);
+    const { client } = renderApp('/settings');
+    await screen.findByRole('switch', { name: 'Pause all syncing' });
+    await waitFor(() => expect(client.getQueryState(['health'])?.status).toBe('error'));
+    expect(screen.queryByText(/RDG version/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

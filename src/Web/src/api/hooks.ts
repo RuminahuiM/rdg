@@ -22,6 +22,7 @@ import type {
 export const keys = {
   me: ['me'] as const,
   settings: ['settings'] as const,
+  health: ['health'] as const,
   definitions: ['definitions'] as const,
   definition: (id: string) => ['definitions', id] as const,
   definitionRuns: (id: string) => ['runs', 'definition', id] as const,
@@ -33,6 +34,16 @@ export const keys = {
 
 export function useMe() {
   return useQuery({ queryKey: keys.me, queryFn: async () => (await request<Me>('/me')).data, staleTime: 5 * 60_000 });
+}
+
+/** The installed version, from the anonymous health check. Failures are not retried; callers show nothing. */
+export function useVersion() {
+  return useQuery({
+    queryKey: keys.health,
+    queryFn: async () => (await request<{ status: 'ok'; version: string }>('/health')).data.version,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
 }
 
 export function useSettings() {

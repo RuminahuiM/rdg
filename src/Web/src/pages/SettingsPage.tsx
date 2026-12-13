@@ -14,7 +14,7 @@ import {
   makeStyles,
   tokens,
 } from '@fluentui/react-components';
-import { useSettings, useUpdateSettings } from '../api/hooks';
+import { useSettings, useUpdateSettings, useVersion } from '../api/hooks';
 import type { Settings, SettingsInput } from '../api/types';
 import { ApiError } from '../api/client';
 import { useSession } from '../auth/session';
@@ -110,6 +110,7 @@ function SettingsForm({ settings, reload }: { settings: Settings; reload: () => 
   const { isAdmin } = useSession();
   const notify = useNotify();
   const update = useUpdateSettings();
+  const version = useVersion().data;
   const form = useForm<SettingsInput>({ defaultValues: toSettingsInput(settings) });
   const { control, handleSubmit, reset, formState, getValues, setValue } = form;
   const values = useWatch({ control }) as SettingsInput;
@@ -409,6 +410,7 @@ function SettingsForm({ settings, reload }: { settings: Settings; reload: () => 
         </Row>
       </Section>
       <p className={s.footnote}>{t.settings.infra}</p>
+      {version && <p className={s.footnote}>{t.settings.version(version)}</p>}
 
       {conflict && (
         <ConflictDialog
