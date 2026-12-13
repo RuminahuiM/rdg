@@ -36,6 +36,7 @@ Rules that apply throughout:
 | Environment `test` | Deployment branches and tags: `main` and `v*`; variables below | Only main and release tags reach the test environment |
 | Environment `release` | Required reviewer: the maintainer ("Prevent self-review" off); tags `v*` only | A release is published only after the maintainer approved the tested bundle |
 | Secret scanning, push protection, Dependabot alerts | On (Settings > Advanced Security) | Leaked secrets and known vulnerabilities show up early; Renovate does the updates |
+| GitHub Pages | Source: GitHub Actions (Settings > Pages); `docs.yml` deploys `docs/` | The documentation is readable as a website at <https://ruminahuim.github.io/rdg/>; preview it locally with `pip install -r requirements-docs.txt` and `mkdocs serve` |
 
 ## Test deployment
 

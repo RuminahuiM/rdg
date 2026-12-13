@@ -11,7 +11,7 @@ Rule-based membership for Microsoft 365 groups of any type: Security, Microsoft 
 - **Cosmos DB** stores definitions, status, runs and audit.
 - **OpenTofu** deploys everything from the adopter's own Azure DevOps.
 
-Design and plan: see [docs/](docs/README.md). Working rules: [CONTRIBUTING.md](CONTRIBUTING.md).
+Design and plan: see [docs/](docs/README.md), also as a website at <https://ruminahuim.github.io/rdg/>. Working rules: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Repository layout
 
