@@ -92,6 +92,9 @@ describe('app against the mock API', () => {
     expect(banner).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Resume syncing' }));
     await waitFor(() => expect(screen.queryByText('Syncing is paused')).not.toBeInTheDocument());
-    expect(screen.getByRole('switch', { name: 'Pause all syncing' })).not.toBeChecked();
+    // The page takes the banner's save on its own reload, which can land after the banner is gone.
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Pause all syncing' })).not.toBeChecked(),
+    );
   });
 });
