@@ -384,6 +384,17 @@ export function createMockApi(initial: Partial<Scenario> = {}): MockApi {
       }),
     ),
 
+    // Anonymous, so no role guard; only simulated failures apply.
+    http.get(`${api}/health`, async ({ request }) => {
+      const failure = failures.get(new URL(request.url).pathname);
+      if (failure) {
+        if (failure.times <= 1) failures.delete('/api/health');
+        else failure.times -= 1;
+        return problem(failure.status, 'Simulated failure');
+      }
+      return HttpResponse.json({ status: 'ok', version: '0.1.0-dev.6' });
+    }),
+
     http.get(`${api}/me`, async ({ request }) => {
       await delay();
       if (scenario.role === 'none') return problem(403, 'No role in this app');

@@ -564,6 +564,7 @@ export const t = {
     retentionHint: 'Days the audit trail is kept. Run records are kept for 30 days.',
     retentionLabel: 'Days',
     infra: "Infrastructure settings (tick, region, alert email) live in the deployment's settings file, not here.",
+    version: (v: string) => `RDG version ${v}`,
     savedToast: 'Settings saved. They apply on the next run.',
     invalid: 'Check the highlighted values.',
   },

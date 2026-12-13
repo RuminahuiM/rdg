@@ -57,6 +57,7 @@ Five screens behind a left navigation (Groups, Activity, Audit, Settings); Edit 
 **Settings** (admin only for changes)
 
 - Pause all syncing, verbose logging, change limit default, nested members, frequency options, naming prefix/suffix, marker attribute, audit retention (days).
+- A small line at the bottom shows the installed version (`RDG version x.y.z`) from the anonymous `GET /api/health`, for admins and readers. If that request fails, the line is left out and the page works as before.
 
 ## Rule editor
 
