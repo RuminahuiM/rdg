@@ -53,6 +53,10 @@ The workflow signs in to Azure with GitHub OIDC: the pipeline identity from boot
 
 To change a setting, edit `RDG_SETTINGS` (Settings > Environments > test) and run the workflow by hand.
 
+### Preview before the merge
+
+A pull request can run on test before it is merged ([ADR 0005](docs/adr/0005-preview-pull-requests-on-test.md)). `preview.yml` deploys the agent's pull requests (branches `claude/...`) automatically once their CI is green, and writes the address into the pull request. Any other pull request of this repository: Actions > preview > Run workflow, with its number. Only the pull request's code is deployed (runbooks, API, web app), with the deploy scripts and infrastructure of `main`; a pull request that changes `infra/`, `deploy/`, `bootstrap/` or `.github/` gets no preview and is tried after the merge. There is one preview at a time: test runs the last previewed pull request until `main` is deployed again, which happens after every merge, or by `preview-close.yml` when a previewed pull request is closed without merging.
+
 ## Commit messages
 
 Commits and pull request titles use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <summary>`.
@@ -71,7 +75,7 @@ The maintainer can hand an issue to an AI agent (Claude Code, [ADR 0004](docs/ad
 
 1. **Checks who started it** (`tools/Test-AgentTrigger.ps1`, with tests): only the event "label `auto-maintain` added", only on an open issue written by the repository owner, only when the owner set the label. Anything else (comments, `@claude`, other labels, issues or labels from other people) skips the agent with a notice in the run.
 2. **Runs the agent** on a branch with the rules in [CLAUDE.md](CLAUDE.md). The agent may read and edit the code and run the checks (`Invoke-Lint.ps1`, `Invoke-Tests.ps1`, the rule conformance suite, the contract and web app checks), nothing else. It must not change workflows, `bootstrap/`, `infra/`, `deploy/`, the license, its own gate or dependencies; those paths are also blocked in its tool permissions. Limits: 60 turns, 45 minutes, one run at a time (a second label while one runs waits; a third replaces the waiting one).
-3. **Opens a pull request.** CI runs on it like on any other. The maintainer reviews and merges or closes it; the agent never merges.
+3. **Opens a pull request.** CI runs on it like on any other. When it is green, the pull request is deployed to test as a preview and gets a comment with the address (see "Preview before the merge"). The maintainer tries it there, reviews the code and merges or closes it; the agent never merges.
 
 The agent has no GitHub environment and no Azure sign-in. Its job permissions are `contents`, `pull-requests` and `issues` (write) and `id-token: write` for the Claude GitHub App; `main` is protected by the ruleset, so a push to `main` is refused.
 

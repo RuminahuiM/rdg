@@ -87,6 +87,18 @@ The project's own test environment, deployed with GitHub Actions ([ADR 0001](../
 - **Settings**: the environment variable `RDG_SETTINGS` holds the settings file; the IDs and the backend are separate variables (CONTRIBUTING, "Test deployment"). No tenant data is in the repository.
 - **Guards**: the environment accepts `main` and `v*` tags only; one deployment at a time (`concurrency`); a plan that replaces or deletes resources stops before Apply (`-FailOnAttention`) unless the run was started by hand with allow-replace; a failed smoke test fails the run.
 
+## Pull request preview (preview.yml)
+
+A pull request can run on test before the merge, so the maintainer tries it live, reviews the code and then merges ([ADR 0005](../adr/0005-preview-pull-requests-on-test.md)).
+
+- **Trigger**: the CI of a pull request finished green (`workflow_run`, so the workflow runs from `main` and the environment `test` accepts it). Automatic for the AI agent's branches (`claude/...`); any other pull request of this repository by hand (Actions > preview > Run workflow, with the number). Forks never.
+- **Decision**: `Get-RdgPreviewDecision` (`deploy/RdgDeploy.psm1`, with tests): open, into `main`, branch in this repository, the checked commit is still the head; no change under `infra/`, `deploy/`, `bootstrap/` or `.github/` (`Get-RdgPreviewBlocker`). A refused agent pull request gets a comment with the reason.
+- **Build**: `build.yml` with `ref` set to the pull request's head and the version `<next>-pr<number>.<run>`, in a job without secrets or Azure sign-in.
+- **Deploy**: `deploy.yml` with `preview`: the bundle's `deploy/` and `infra/` are replaced by those of `main`; no Plan and no Apply, the step `Outputs` reads the current state; then DeployCode, DeployWeb and SmokeTest as usual.
+- **Feedback**: a comment on the pull request with address, version and commit, or the failed run.
+- **Back to main**: a merge deploys `main` through `deploy-test.yml`; `preview-close.yml` (`pull_request_target`, without checking out the pull request) starts `deploy-test` for `main` when a pull request with a preview is closed without merging.
+- **Limits**: one preview at a time (the last one wins); test doesn't equal `main` while a preview runs; pull requests that need infrastructure changes are tried after the merge.
+
 ## Documentation site (docs.yml)
 
 `docs/` is published as a website at <https://ruminahuim.github.io/rdg/> (GitHub Pages, Material for MkDocs).
@@ -153,3 +165,4 @@ Updates reach adopters only through a release. Adopters can let Renovate watch R
 5. **The version lives in the DgEngine manifest** (ModuleVersion plus PSData.Prerelease), stamped by the release build into a copy of the sources. Get-DgEngineVersion is exported and is what runbooks, run records and /api/health report, so 1.2.0-rc.1 shows whole everywhere.
 6. **Release notes are written before the tag, and a release is published only after approval.** The workflow can't know breaking changes or new grants, so the maintainer writes `docs/releases/v<version>.md` in a pull request; after the tested bundle passed the smoke test, the maintainer approves the environment `release` and the workflow publishes. (Until 2026-12 releases started as drafts that the maintainer completed.)
 7. **The pipeline template has no external templates.** Adopters copy one file; everything else runs from the bundle (deploy/Deploy-Rdg.ps1), so the steps always match the RDG version being deployed.
+8. **Pull requests can be previewed on test before the merge** ([ADR 0005](../adr/0005-preview-pull-requests-on-test.md)): automatic for the agent, by hand for others; code only, infrastructure only from `main`.

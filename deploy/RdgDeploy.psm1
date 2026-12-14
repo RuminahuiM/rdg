@@ -506,6 +506,103 @@ function Get-RdgTokenClaim {
 
 #endregion
 
+#region Pull request preview
+
+function Get-RdgPreviewBlocker {
+    <#
+    .SYNOPSIS
+        The changed files of a pull request that keep it from a preview on test.
+    .DESCRIPTION
+        A preview deploys only the code of a pull request (runbooks, API, web app); the deploy
+        scripts and the infrastructure come from main, and nothing is planned or applied. A change
+        to infra/, deploy/, bootstrap/ or .github/ would not take effect in a preview, or would run
+        unreviewed with the pipeline's rights, so such a pull request gets no preview. Paths are
+        relative to the repository root; renamed files count with both names.
+    .EXAMPLE
+        Get-RdgPreviewBlocker -Path 'src/Web/src/theme.ts', 'infra/main.tf'
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [AllowEmptyCollection()]
+        [string[]] $Path = @()
+    )
+
+    $guarded = @('infra/', 'deploy/', 'bootstrap/', '.github/')
+    $hits = foreach ($file in $Path) {
+        if (-not $file) { continue }
+        $normal = $file.Replace('\', '/')
+        foreach ($prefix in $guarded) {
+            if ($normal.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $normal
+                break
+            }
+        }
+    }
+    [string[]]@($hits | Sort-Object -Unique)
+}
+
+function Get-RdgPreviewDecision {
+    <#
+    .SYNOPSIS
+        Whether a pull request is deployed to test as a preview, and whether the pull request is told.
+    .DESCRIPTION
+        PullRequest is the GitHub pull request object (state, base.ref, head.ref, head.sha,
+        head.repo.full_name). Automatic previews (Manual off, after a green CI run of CheckedSha)
+        are for the agent's pull requests only (branch claude/...); by hand any pull request of
+        this repository can be previewed. Never a fork, never a closed pull request, only pull
+        requests into main. A pull request whose changes include guarded paths
+        (Get-RdgPreviewBlocker) is refused with a comment.
+    .EXAMPLE
+        Get-RdgPreviewDecision -PullRequest $pr -Repository 'owner/rdg' -CheckedSha $sha -ChangedPath $files
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [object] $PullRequest,
+
+        [Parameter(Mandatory)]
+        [string] $Repository,
+
+        [switch] $Manual,
+
+        [string] $CheckedSha,
+
+        [AllowEmptyCollection()]
+        [string[]] $ChangedPath = @()
+    )
+
+    $headRepo = [string]$PullRequest.head.repo.full_name
+    $branch = [string]$PullRequest.head.ref
+    $run = $false
+    $comment = $false
+    $blocker = [string[]]@()
+    if ([string]$PullRequest.state -ne 'open') {
+        $reason = 'the pull request is not open'
+    } elseif ($headRepo -ne $Repository) {
+        $reason = "the branch is in another repository ($headRepo)"
+    } elseif ([string]$PullRequest.base.ref -ne 'main') {
+        $reason = "the pull request goes into $($PullRequest.base.ref), not main"
+    } elseif (-not $Manual -and -not $branch.StartsWith('claude/')) {
+        $reason = "automatic previews are for the agent's branches (claude/...); start one by hand"
+    } elseif (-not $Manual -and $CheckedSha -ne [string]$PullRequest.head.sha) {
+        $reason = 'the pull request has a newer commit; the CI run of that commit starts its preview'
+    } else {
+        $comment = $true
+        $blocker = [string[]]@(Get-RdgPreviewBlocker -Path $ChangedPath)
+        if ($blocker.Count -gt 0) {
+            $reason = 'it changes infrastructure, deploy or bootstrap scripts or workflows, which take effect only after the merge'
+        } else {
+            $run = $true
+            $reason = 'preview'
+        }
+    }
+    [pscustomobject]@{ Run = $run; Comment = $comment; Reason = $reason; Blocker = $blocker }
+}
+
+#endregion
+
 Export-ModuleMember -Function @(
     'Get-RdgBackendConfig'
     'Get-RdgPlanSummary'
@@ -519,4 +616,6 @@ Export-ModuleMember -Function @(
     'Get-RdgAlertReceiverStatus'
     'Get-RdgGitHubIdToken'
     'Get-RdgTokenClaim'
+    'Get-RdgPreviewBlocker'
+    'Get-RdgPreviewDecision'
 )

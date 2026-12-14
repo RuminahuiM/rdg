@@ -16,6 +16,8 @@
                   Markdown summary, and warns when the plan replaces or deletes something
                   (with -FailOnAttention it fails instead, so nothing is applied).
       Apply       tofu apply of that plan; writes the OpenTofu outputs (names, no secrets).
+      Outputs     writes the OpenTofu outputs of the current state, without plan or apply. Used by
+                  the pull request preview, which deploys code onto the infrastructure as it is.
       DeployCode  imports and publishes the runbooks; uploads api.zip and restarts the API.
       DeployWeb   fills staticwebapp.config.json and uploads the web app; the deployment token
                   is fetched here and lives only in this step.
@@ -29,7 +31,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Plan', 'Apply', 'DeployCode', 'DeployWeb', 'SmokeTest')]
+    [ValidateSet('Plan', 'Apply', 'Outputs', 'DeployCode', 'DeployWeb', 'SmokeTest')]
     [string] $Step,
 
     # Unpacked release bundle. Defaults to the folder above this script.
@@ -47,7 +49,7 @@ param(
     # Plan file (written by Plan, read by Apply). The Markdown summary goes next to it.
     [string] $PlanPath = (Join-Path -Path (Get-Location) -ChildPath 'rdg.tfplan'),
 
-    # OpenTofu outputs as JSON (written by Apply, read by the later steps).
+    # OpenTofu outputs as JSON (written by Apply or Outputs, read by the later steps).
     [string] $OutputsPath = (Join-Path -Path (Get-Location) -ChildPath 'rdg-outputs.json'),
 
     # Smoke test: how long to wait for the API to report the new version.
@@ -146,7 +148,7 @@ function Initialize-Tofu {
 }
 
 function Read-TofuOutput {
-    if (-not (Test-Path -Path $OutputsPath)) { throw "No OpenTofu outputs at $OutputsPath; the Apply step writes them." }
+    if (-not (Test-Path -Path $OutputsPath)) { throw "No OpenTofu outputs at $OutputsPath; the Apply or Outputs step writes them." }
     $raw = Get-Content -Raw -Path $OutputsPath | ConvertFrom-Json -Depth 20
     $values = @{}
     foreach ($property in $raw.PSObject.Properties) { $values[$property.Name] = $property.Value.value }
@@ -185,6 +187,14 @@ switch ($Step) {
         if (-not $SettingsFile) { throw '-SettingsFile is required for Apply (state encryption)' }
         Initialize-Tofu -Name $Environment -ResourceGroup $BackendResourceGroup -StorageAccount $BackendStorageAccount -Settings (Resolve-Path -Path $SettingsFile).Path
         Invoke-Tofu apply -input=false -no-color $PlanPath
+        $outputs = & tofu "-chdir=$infra" output -json
+        if ($LASTEXITCODE -ne 0) { throw 'tofu output failed' }
+        Set-Content -Path $OutputsPath -Value ($outputs -join "`n")
+    }
+
+    'Outputs' {
+        if (-not $SettingsFile) { throw '-SettingsFile is required for Outputs (state encryption)' }
+        Initialize-Tofu -Name $Environment -ResourceGroup $BackendResourceGroup -StorageAccount $BackendStorageAccount -Settings (Resolve-Path -Path $SettingsFile).Path
         $outputs = & tofu "-chdir=$infra" output -json
         if ($LASTEXITCODE -ne 0) { throw 'tofu output failed' }
         Set-Content -Path $OutputsPath -Value ($outputs -join "`n")

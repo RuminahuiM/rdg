@@ -1,0 +1,156 @@
+# Pull request preview: deploys a pull request to the test environment before the merge, so the
+# maintainer can try it live and review the code, then merge (ADR 0005). Automatic for the AI
+# agent's pull requests (branch claude/...) once their CI passed; any other pull request of this
+# repository by hand (Run workflow with its number). Never a fork. Only the pull request's code is
+# deployed: deploy scripts and infrastructure come from main and nothing is planned or applied, so a
+# pull request that changes infra/, deploy/, bootstrap/ or .github/ gets a comment instead of a
+# preview (Get-RdgPreviewDecision). The pull request gets a comment with the address. One preview at
+# a time: test runs the last previewed pull request until the next deployment of main (after a
+# merge, or preview-close.yml when a previewed pull request is closed). This workflow runs from main
+# (workflow_run, or Run workflow on main), so the environment test accepts it.
+# Reference: CI/CD design, "Pull request preview".
+name: preview
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of the pull request to deploy to test
+        type: number
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      comment: ${{ steps.decide.outputs.comment }}
+      pr: ${{ steps.decide.outputs.pr }}
+      sha: ${{ steps.decide.outputs.sha }}
+      reason: ${{ steps.decide.outputs.reason }}
+      blocker: ${{ steps.decide.outputs.blocker }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # main (github.sha), for the decision helper and the release tags; never the pull request's code.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide
+        id: decide
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_PR: ${{ inputs.pr }}
+          RUN_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          Import-Module -Name ./deploy/RdgDeploy.psm1 -Force
+          $manual = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch'
+          # workflow_run lists the pull requests of the checked branch only for branches of this
+          # repository; a fork's run has none, so it ends here.
+          $number = if ($manual) { [int]$env:MANUAL_PR } else { @($env:RUN_PRS | ConvertFrom-Json | ForEach-Object { [int]$_.number }) | Select-Object -First 1 }
+          if (-not $number) {
+            "::notice::No preview: the CI run belongs to no pull request of this repository"
+            "run=false" >> $env:GITHUB_OUTPUT
+            "comment=false" >> $env:GITHUB_OUTPUT
+            return
+          }
+          $pr = gh api "repos/$env:GITHUB_REPOSITORY/pulls/$number" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Could not read pull request #$number" }
+          $files = @(gh api --paginate "repos/$env:GITHUB_REPOSITORY/pulls/$number/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the files of pull request #$number" }
+          $decision = Get-RdgPreviewDecision -PullRequest $pr -Repository $env:GITHUB_REPOSITORY -Manual:$manual -CheckedSha $env:RUN_SHA -ChangedPath $files
+          "Pull request #$number at $($pr.head.sha): $($decision.Reason)"
+          "run=$($decision.Run.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "comment=$($decision.Comment.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "pr=$number" >> $env:GITHUB_OUTPUT
+          "sha=$($pr.head.sha)" >> $env:GITHUB_OUTPUT
+          "reason=$($decision.Reason)" >> $env:GITHUB_OUTPUT
+          "blocker=$($decision.Blocker -join ', ')" >> $env:GITHUB_OUTPUT
+
+      - name: Pre-release version from the last release tag
+        id: version
+        if: steps.decide.outputs.run == 'true'
+        env:
+          PR: ${{ steps.decide.outputs.pr }}
+        run: |
+          set -euo pipefail
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
+          if [ -z "$last" ]; then
+            next=0.1.0
+          else
+            core="${last#v}"; core="${core%%-*}"
+            if [[ "$last" == *-* ]]; then next="$core"; else
+              IFS=. read -r major minor patch <<< "$core"; next="$major.$minor.$((patch + 1))"
+            fi
+          fi
+          echo "version=$next-pr$PR.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      ref: ${{ needs.check.outputs.sha }}
+
+  deploy:
+    needs: [check, build]
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      version: ${{ needs.check.outputs.version }}
+      environment: test
+      preview: true
+
+  report:
+    name: report
+    needs: [check, deploy]
+    if: always() && needs.check.outputs.comment == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.check.outputs.pr }}
+          SHA: ${{ needs.check.outputs.sha }}
+          RUN_PREVIEW: ${{ needs.check.outputs.run }}
+          REASON: ${{ needs.check.outputs.reason }}
+          BLOCKER: ${{ needs.check.outputs.blocker }}
+          VERSION: ${{ needs.check.outputs.version }}
+          RESULT: ${{ needs.deploy.result }}
+          WEB_URL: ${{ needs.deploy.outputs.web-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          short="${SHA:0:7}"
+          # The marker lets preview-close.yml see that this pull request was on test.
+          marker='<!-- rdg-preview -->'
+          if [ "$RUN_PREVIEW" != "true" ]; then
+            body="No preview for $short: $REASON ($BLOCKER). Review the code and merge; main is deployed to test after the merge."
+          elif [ "$RESULT" = "success" ]; then
+            body="$marker
+          **Preview on test:** $WEB_URL
+          Version \`$VERSION\`, commit $short. Test runs this pull request until main is deployed again (after a merge, or when this pull request is closed). [Run]($RUN_URL)"
+          else
+            body="$marker
+          Preview of $short failed ($RESULT), see the [run]($RUN_URL). Test may now run part of this pull request; it gets main back with the next deployment of main."
+          fi
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"
