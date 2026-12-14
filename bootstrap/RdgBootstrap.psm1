@@ -512,10 +512,11 @@ function Connect-RdgGraph {
         Signs in to Microsoft Graph, or keeps a sign-in that already covers the tenant and scopes.
     .DESCRIPTION
         A Graph sign-in to TenantId that holds every scope in Scope is kept, so you can sign in to
-        Graph before Connect-AzAccount. On Windows, the Graph sign-in (WAM) fails with "User
-        canceled authentication" in a session where Az.Accounts was loaded first: both modules
-        bring their own sign-in libraries. The error then says how to start over. GetContext and
-        Connect default to Get-MgContext and Connect-MgGraph.
+        Graph before Connect-AzAccount. On Windows, Az, Graph and Exchange Online each bring their
+        own sign-in libraries, and only one of them can sign in through WAM in a session: the Graph
+        sign-in fails with "User canceled authentication" when Az signed in through WAM first. The
+        error then says how to start over. GetContext and Connect default to Get-MgContext and
+        Connect-MgGraph.
     .EXAMPLE
         Connect-RdgGraph -TenantId $tenantId -Scope 'Group.Read.All'
     #>
@@ -548,8 +549,43 @@ function Connect-RdgGraph {
     } catch {
         $hint = ('On Windows this happens when Connect-AzAccount ran first in the same PowerShell session. ' +
             'Open a new window (not as administrator), sign in to Graph first with ' +
-            "Connect-MgGraph -TenantId $TenantId -Scopes $($Scope -join ', '), then run Connect-AzAccount and this script again.")
+            "Connect-MgGraph -TenantId $TenantId -Scopes $($Scope -join ', '), then to Azure without WAM " +
+            '(Update-AzConfig -EnableLoginByWam $false -Scope Process; Connect-AzAccount), then run this script again.')
         throw "Sign-in to Microsoft Graph failed: $($_.Exception.Message) $hint"
+    }
+}
+
+function Assert-RdgAzureToken {
+    <#
+    .SYNOPSIS
+        Stops when Azure PowerShell can't get a token for a service the script needs later.
+    .DESCRIPTION
+        On Windows, Azure PowerShell signed in through WAM can't get new tokens in a session where
+        Microsoft Graph signed in through WAM as well ("SharedTokenCacheCredential authentication
+        unavailable"). Call it before the first change, so a run doesn't stop halfway. GetToken
+        defaults to Get-AzAccessToken.
+    .EXAMPLE
+        Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net', 'https://graph.microsoft.com'
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string[]] $ResourceUrl,
+
+        [scriptblock] $GetToken = {
+            param($ResourceUrl)
+            [void](Get-AzAccessToken -ResourceUrl $ResourceUrl -ErrorAction Stop)
+        }
+    )
+
+    foreach ($url in $ResourceUrl) {
+        try {
+            & $GetToken $url
+        } catch {
+            throw ("Azure PowerShell can't get a token for $url`: $($_.Exception.Message) Nothing was changed. " +
+                'On Windows, sign in to Azure without WAM: open a new window, run Connect-MgGraph first, then ' +
+                'Update-AzConfig -EnableLoginByWam $false -Scope Process and Connect-AzAccount, then this script again.')
+        }
     }
 }
 
@@ -831,6 +867,7 @@ Export-ModuleMember -Function @(
     'Get-RdgSignInAppBody'
     'Get-RdgKeyCredentialPatch'
     'Connect-RdgGraph'
+    'Assert-RdgAzureToken'
     'Invoke-RdgGraphRequest'
     'Get-RdgServicePrincipal'
     'Set-RdgAppRoleGrant'

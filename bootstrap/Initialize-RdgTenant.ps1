@@ -7,9 +7,11 @@
     Run by a person after the first pipeline run, signed in to Azure (Connect-AzAccount) with
     Owner or User Access Administrator on the RDG resource group, and able to sign in to Graph
     and Exchange as Global Administrator, or as Privileged Role + Application + Exchange
-    Administrator. On Windows, sign in to Graph first (Connect-MgGraph with the four scopes
-    below) and then to Azure: the Graph sign-in fails with "User canceled authentication" in a
-    session where Az.Accounts was loaded first. The script keeps that Graph sign-in.
+    Administrator. On Windows only one of Az, Graph and Exchange Online can sign in through WAM in
+    a session: sign in to Graph first (Connect-MgGraph with the four scopes below), then to Azure
+    without WAM (Update-AzConfig -EnableLoginByWam $false -Scope Process; Connect-AzAccount). The
+    script keeps that Graph sign-in, checks that Azure can still get tokens before it changes
+    anything, and signs in to Exchange through the browser (-DisableWAM).
     Idempotent: a rerun adds what is missing and, when access_mode changed, removes the write
     grants. It
       1. grants the Microsoft Graph application permissions of engine, api and maintenance
@@ -150,6 +152,8 @@ if (-not $Remove) {
 Connect-RdgGraph -TenantId $tenantId -Scope @(
     'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All', 'Group.ReadWrite.All'
 )
+# The certificate step needs Azure tokens for Key Vault and Graph; check them before the first change.
+if (-not $Remove) { Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net', 'https://graph.microsoft.com' }
 $graphSp = Get-RdgServicePrincipal -AppId '00000003-0000-0000-c000-000000000000'
 if (-not $graphSp) { throw 'Could not read the Microsoft Graph service principal (sign-in not finished or no connection to graph.microsoft.com). Nothing was changed; run again.' }
 $exchangeSp = Get-RdgServicePrincipal -AppId '00000002-0000-0ff1-ce00-000000000000'
@@ -176,7 +180,8 @@ if ($exchangeSp -and $identity.engine) {
 if (-not $SkipExchange) {
     Write-Step "Exchange role group $($names.ExchangeRoleGroup)"
     Import-Module -Name ExchangeOnlineManagement -MinimumVersion 3.10.1
-    $exchange = @{ ShowBanner = $false }
+    # Without WAM: Graph signed in through WAM in this session, and a second WAM sign-in fails.
+    $exchange = @{ ShowBanner = $false; DisableWAM = $true }
     if ($TenantDomain) { $exchange.Organization = $TenantDomain }
     Connect-ExchangeOnline @exchange
     try {

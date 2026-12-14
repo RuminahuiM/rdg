@@ -450,6 +450,21 @@ Describe 'Connect-RdgGraph' {
     }
 }
 
+Describe 'Assert-RdgAzureToken' {
+    It 'asks for a token for every service and passes when all come' {
+        $asked = [System.Collections.Generic.List[string]]::new()
+        $getToken = { param($ResourceUrl) $asked.Add($ResourceUrl) }.GetNewClosure()
+        { Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net', 'https://graph.microsoft.com' -GetToken $getToken } | Should -Not -Throw
+        $asked -join ',' | Should -BeExactly 'https://vault.azure.net,https://graph.microsoft.com'
+    }
+
+    It 'says to sign in to Azure without WAM when a token fails' {
+        $getToken = { param($ResourceUrl) throw "SharedTokenCacheCredential authentication unavailable ($ResourceUrl)." }
+        { Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net' -GetToken $getToken } |
+            Should -Throw '*https://vault.azure.net*SharedTokenCacheCredential*Nothing was changed*EnableLoginByWam $false*'
+    }
+}
+
 Describe 'Initialize-RdgTenant.ps1 Exchange calls' {
     It 'stops on every Exchange change that fails' {
         # Exchange cmdlets live in a generated module and ignore the script's

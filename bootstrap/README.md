@@ -46,18 +46,21 @@ It prints the service connection values, the backend settings and `state_key_vau
 
 ## Stage 2: tenant
 
-In a new window, sign in to Microsoft Graph before Azure. On Windows the Graph sign-in fails with
-"User canceled authentication" when Az.Accounts was loaded first in the session; the script keeps
-the Graph sign-in you made.
+In a new window, sign in to Microsoft Graph first, then to Azure without WAM. On Windows only
+one of Az, Graph and Exchange Online can sign in through the Windows sign-in broker (WAM) in a
+session; the other way round, the Graph sign-in fails with "User canceled authentication" or
+Azure can't get tokens later. The script keeps the Graph sign-in you made and checks the Azure
+tokens before it changes anything.
 
 ```powershell
 Connect-MgGraph -TenantId <tenant ID> -NoWelcome -Scopes Application.ReadWrite.All, AppRoleAssignment.ReadWrite.All, DelegatedPermissionGrant.ReadWrite.All, Group.ReadWrite.All
+Update-AzConfig -EnableLoginByWam $false -Scope Process
 Connect-AzAccount -Tenant <tenant ID>
 ./bootstrap/Initialize-RdgTenant.ps1 -SubscriptionId <id> -SettingsFile ./rdg-prod.tfvars
 ```
 
-Signs in to Exchange Online (and to Microsoft Graph, if you aren't signed in with these scopes
-yet; you are asked to consent to them once). Then it
+Signs in to Exchange Online through the browser (and to Microsoft Graph, if you aren't signed in
+with these scopes yet; you are asked to consent to them once). Then it
 
 - grants the Graph application permissions of engine, api and maintenance for `access_mode`
   (read-only: the engine can't write groups),

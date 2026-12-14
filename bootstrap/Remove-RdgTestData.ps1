@@ -16,8 +16,9 @@
     Run it with -WhatIf first: it then changes nothing and lists what it would remove. Without
     an existing data role it can't look into Cosmos DB under -WhatIf and says so.
     Signed in with Connect-AzAccount as Owner (or User Access Administrator) of the RDG group.
-    On Windows, sign in to Graph first (Connect-MgGraph -Scopes Group.Read.All), then to Azure;
-    the script keeps that Graph sign-in (see Initialize-RdgTenant.ps1).
+    On Windows, sign in to Graph first (Connect-MgGraph -Scopes Group.Read.All), then to Azure
+    without WAM (Update-AzConfig -EnableLoginByWam $false -Scope Process; Connect-AzAccount); the
+    script keeps that Graph sign-in (see Initialize-RdgTenant.ps1).
 .EXAMPLE
     ./bootstrap/Remove-RdgTestData.ps1 -SubscriptionId $sub -SettingsFile ./settings/eval.tfvars -WhatIf
 .EXAMPLE
