@@ -168,6 +168,8 @@ export interface RuleEditorProps {
   onChange?: (value: string) => void;
   groupType?: GroupType;
   readOnly?: boolean;
+  /** The text is written by the rule builder: still checked, but not typed into. */
+  locked?: boolean;
   onValidation?: (state: ValidationState) => void;
   /** id of the label element. */
   labelledBy?: string;
@@ -179,6 +181,7 @@ export function RuleEditor({
   onChange,
   groupType,
   readOnly = false,
+  locked = false,
   onValidation,
   labelledBy,
   minHeight = '120px',
@@ -196,7 +199,7 @@ export function RuleEditor({
       editorTheme(scheme === 'dark'),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-labelledby': labelledBy ?? '', 'aria-multiline': 'true', spellcheck: 'false' }),
-      ...(readOnly
+      ...(readOnly || locked
         ? [EditorState.readOnly.of(true), EditorView.editable.of(false)]
         : [
             autocompletion({ override: [completionSource], icons: false }),
@@ -206,7 +209,7 @@ export function RuleEditor({
             lintGutter(),
           ]),
     ],
-    [scheme, readOnly, labelledBy],
+    [scheme, readOnly, locked, labelledBy],
   );
 
   // Live validation, 400 ms after the last change.
@@ -270,8 +273,8 @@ export function RuleEditor({
           onChange={(text) => onChange?.(text)}
           extensions={extensions}
           theme={scheme === 'dark' ? 'dark' : 'light'}
-          editable={!readOnly}
-          readOnly={readOnly}
+          editable={!readOnly && !locked}
+          readOnly={readOnly || locked}
           minHeight={readOnly ? undefined : minHeight}
           basicSetup={{
             lineNumbers: true,
@@ -280,7 +283,7 @@ export function RuleEditor({
             highlightActiveLineGutter: false,
             autocompletion: false,
             bracketMatching: true,
-            closeBrackets: !readOnly,
+            closeBrackets: !readOnly && !locked,
             searchKeymap: false,
             highlightSelectionMatches: false,
             syntaxHighlighting: false,
