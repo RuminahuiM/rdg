@@ -506,6 +506,53 @@ function Get-RdgKeyCredentialPatch {
 
 #region Graph calls
 
+function Connect-RdgGraph {
+    <#
+    .SYNOPSIS
+        Signs in to Microsoft Graph, or keeps a sign-in that already covers the tenant and scopes.
+    .DESCRIPTION
+        A Graph sign-in to TenantId that holds every scope in Scope is kept, so you can sign in to
+        Graph before Connect-AzAccount. On Windows, the Graph sign-in (WAM) fails with "User
+        canceled authentication" in a session where Az.Accounts was loaded first: both modules
+        bring their own sign-in libraries. The error then says how to start over. GetContext and
+        Connect default to Get-MgContext and Connect-MgGraph.
+    .EXAMPLE
+        Connect-RdgGraph -TenantId $tenantId -Scope 'Group.Read.All'
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string] $TenantId,
+
+        [Parameter(Mandatory)]
+        [string[]] $Scope,
+
+        [scriptblock] $GetContext = { Get-MgContext },
+
+        [scriptblock] $Connect = {
+            param($TenantId, $Scope)
+            Connect-MgGraph -TenantId $TenantId -Scopes $Scope -NoWelcome -ErrorAction Stop
+        }
+    )
+
+    $context = & $GetContext
+    if ($context -and [string]$context.TenantId -eq $TenantId) {
+        $held = [string[]]@($context.Scopes)
+        if (-not @($Scope | Where-Object { $held -notcontains $_ })) {
+            Write-Information -InformationAction Continue -MessageData "   Graph: keeping the sign-in of $($context.Account)"
+            return
+        }
+    }
+    try {
+        & $Connect $TenantId $Scope
+    } catch {
+        $hint = 'On Windows this happens when Connect-AzAccount ran first in the same PowerShell session. ' +
+            'Open a new window (not as administrator), sign in to Graph first with ' +
+            "Connect-MgGraph -TenantId $TenantId -Scopes $($Scope -join ', '), then run Connect-AzAccount and this script again."
+        throw "Sign-in to Microsoft Graph failed: $($_.Exception.Message) $hint"
+    }
+}
+
 function Invoke-RdgGraphRequest {
     <#
     .SYNOPSIS
@@ -783,6 +830,7 @@ Export-ModuleMember -Function @(
     'Get-RdgAppRoleChange'
     'Get-RdgSignInAppBody'
     'Get-RdgKeyCredentialPatch'
+    'Connect-RdgGraph'
     'Invoke-RdgGraphRequest'
     'Get-RdgServicePrincipal'
     'Set-RdgAppRoleGrant'

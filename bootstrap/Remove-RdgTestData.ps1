@@ -16,6 +16,8 @@
     Run it with -WhatIf first: it then changes nothing and lists what it would remove. Without
     an existing data role it can't look into Cosmos DB under -WhatIf and says so.
     Signed in with Connect-AzAccount as Owner (or User Access Administrator) of the RDG group.
+    On Windows, sign in to Graph first (Connect-MgGraph -Scopes Group.Read.All), then to Azure;
+    the script keeps that Graph sign-in (see Initialize-RdgTenant.ps1).
 .EXAMPLE
     ./bootstrap/Remove-RdgTestData.ps1 -SubscriptionId $sub -SettingsFile ./settings/eval.tfvars -WhatIf
 .EXAMPLE
@@ -99,7 +101,7 @@ function Find-CosmosItem {
 }
 
 # --- Test groups (read)
-Connect-MgGraph -TenantId $tenantId -NoWelcome -Scopes @('Group.Read.All')
+Connect-RdgGraph -TenantId $tenantId -Scope @('Group.Read.All')
 $filter = [uri]::EscapeDataString("startswith(displayName,'$Prefix')")
 $testGroups = @(Invoke-RdgGraphRequest -Method GET -Uri "/groups?`$filter=$filter&`$select=id,displayName" -All)
 Write-Step "Test groups: $($testGroups.Count) ($(@($testGroups | ForEach-Object { $_.displayName }) -join ', '))"

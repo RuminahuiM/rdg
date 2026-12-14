@@ -394,6 +394,59 @@ Describe 'Region access check' {
     }
 }
 
+Describe 'Connect-RdgGraph' {
+    BeforeAll {
+        $scope = [string[]]@('Application.ReadWrite.All', 'Group.ReadWrite.All')
+        $tenant = '00000000-0000-0000-0000-0000000000aa'
+        function Get-Connect {
+            # Records the sign-ins; Fail makes the sign-in throw like a failed WAM sign-in.
+            param([switch] $Fail)
+            $state = [pscustomobject]@{ Calls = [System.Collections.Generic.List[object]]::new(); Fail = [bool]$Fail }
+            $connect = {
+                param($TenantId, $Scope)
+                $state.Calls.Add([pscustomobject]@{ TenantId = $TenantId; Scope = $Scope })
+                if ($state.Fail) { throw 'InteractiveBrowserCredential authentication failed: User canceled authentication.' }
+            }.GetNewClosure()
+            [pscustomobject]@{ State = $state; Connect = $connect }
+        }
+    }
+
+    It 'keeps a sign-in to the tenant that holds every scope' {
+        $fake = Get-Connect
+        $context = [pscustomobject]@{ TenantId = $tenant; Account = 'admin@contoso.test'; Scopes = @('openid', 'Group.ReadWrite.All', 'Application.ReadWrite.All') }
+        Connect-RdgGraph -TenantId $tenant -Scope $scope -GetContext { $context }.GetNewClosure() -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 0
+    }
+
+    It 'signs in when there is no sign-in yet' {
+        $fake = Get-Connect
+        Connect-RdgGraph -TenantId $tenant -Scope $scope -GetContext { $null } -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 1
+        $fake.State.Calls[0].TenantId | Should -BeExactly $tenant
+        ($fake.State.Calls[0].Scope -join ',') | Should -BeExactly ($scope -join ',')
+    }
+
+    It 'signs in again when the sign-in is for another tenant' {
+        $fake = Get-Connect
+        $context = [pscustomobject]@{ TenantId = '00000000-0000-0000-0000-0000000000bb'; Scopes = $scope }
+        Connect-RdgGraph -TenantId $tenant -Scope $scope -GetContext { $context }.GetNewClosure() -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 1
+    }
+
+    It 'signs in again when a scope is missing' {
+        $fake = Get-Connect
+        $context = [pscustomobject]@{ TenantId = $tenant; Scopes = @('Group.ReadWrite.All') }
+        Connect-RdgGraph -TenantId $tenant -Scope $scope -GetContext { $context }.GetNewClosure() -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 1
+    }
+
+    It 'says to sign in to Graph before Azure when the sign-in fails' {
+        $fake = Get-Connect -Fail
+        { Connect-RdgGraph -TenantId $tenant -Scope $scope -GetContext { $null } -Connect $fake.Connect } |
+            Should -Throw '*User canceled authentication.*sign in to Graph first*Connect-AzAccount*'
+    }
+}
+
 Describe 'Invoke-RdgGraphRequest' {
     It 'stops on an error the invoker only writes, such as a refused call' {
         # Invoke-MgGraphRequest reports a 403 like this, without stopping the caller.

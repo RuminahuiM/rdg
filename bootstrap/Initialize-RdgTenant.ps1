@@ -7,8 +7,11 @@
     Run by a person after the first pipeline run, signed in to Azure (Connect-AzAccount) with
     Owner or User Access Administrator on the RDG resource group, and able to sign in to Graph
     and Exchange as Global Administrator, or as Privileged Role + Application + Exchange
-    Administrator. Idempotent: a rerun adds what is missing and, when access_mode changed,
-    removes the write grants. It
+    Administrator. On Windows, sign in to Graph first (Connect-MgGraph with the four scopes
+    below) and then to Azure: the Graph sign-in fails with "User canceled authentication" in a
+    session where Az.Accounts was loaded first. The script keeps that Graph sign-in.
+    Idempotent: a rerun adds what is missing and, when access_mode changed, removes the write
+    grants. It
       1. grants the Microsoft Graph application permissions of engine, api and maintenance
          (read-only installations: the engine gets read permissions only),
       2. grants Exchange.ManageAsApp to the engine, registers it in Exchange Online and creates
@@ -143,7 +146,8 @@ if (-not $Remove) {
     }
 }
 
-Connect-MgGraph -TenantId $tenantId -NoWelcome -Scopes @(
+# Keeps a Graph sign-in made before Connect-AzAccount (see Connect-RdgGraph).
+Connect-RdgGraph -TenantId $tenantId -Scope @(
     'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All', 'Group.ReadWrite.All'
 )
 $graphSp = Get-RdgServicePrincipal -AppId '00000003-0000-0000-c000-000000000000'
