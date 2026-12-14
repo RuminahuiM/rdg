@@ -1,0 +1,36 @@
+# Gives test back to main when a pull request that had a preview (preview.yml) is closed without
+# merging; a merged one needs nothing, because the merge deploys main anyway (deploy-test.yml).
+# Runs from main (pull_request_target) and never checks out the pull request's code: it only reads
+# the pull request's comments and starts deploy-test on main. Reference: CI/CD design,
+# "Pull request preview".
+name: preview-close
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  redeploy-main:
+    name: redeploy main
+    if: ${{ !github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write # start deploy-test
+      pull-requests: read
+    steps:
+      - name: Redeploy main if this pull request was on test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # grep -c reads everything (grep -q could end the pipe early and fail it under pipefail).
+          previews=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[].body' | grep -cF '<!-- rdg-preview -->' || true)
+          if [ "${previews:-0}" -gt 0 ]; then
+            gh workflow run deploy-test.yml --repo "$GITHUB_REPOSITORY" --ref main
+            echo "Pull request #$PR had a preview; deploy-test started for main"
+          else
+            echo "Pull request #$PR had no preview; nothing to do"
+          fi

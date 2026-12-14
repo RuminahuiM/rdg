@@ -1,6 +1,8 @@
 # Builds the RDG bundle (rdg-<version>.zip and SHA256SUMS) of the caller's commit once and keeps
-# it as the artifact rdg-bundle. Called by deploy-test.yml (pre-release version per commit) and release.yml (the
-# tag's version); everything after this job uses exactly this file. Reference: CI/CD design.
+# it as the artifact rdg-bundle. Called by deploy-test.yml (pre-release version per commit), release.yml (the
+# tag's version) and preview.yml (the head of a pull request, input ref); everything after this job uses
+# exactly this file. The job has no secret and no Azure sign-in, so building a pull request's code is safe
+# here. Reference: CI/CD design.
 name: build
 
 on:
@@ -10,6 +12,10 @@ on:
         description: Version stamped into the bundle (SemVer, without the v)
         type: string
         required: true
+      ref:
+        description: Commit to build (default the caller's commit)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -19,7 +25,10 @@ jobs:
     name: build ${{ inputs.version }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4 # the caller's commit (github.sha): main or the release tag
+      - uses: actions/checkout@v4 # the caller's commit (github.sha): main or the release tag; for a preview the pull request's head
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
 
       # No dependency cache: this job runs in privileged contexts (deploy-test after a green CI
       # on main, release on a tag), and a release build should not depend on cache contents.

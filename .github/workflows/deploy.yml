@@ -2,7 +2,10 @@
 # GitHub OIDC: the environment holds the client, tenant and subscription IDs, the state backend
 # and the settings file as variables; there is no secret. Steps: Plan, Apply, DeployCode,
 # DeployWeb, SmokeTest (deploy/Deploy-Rdg.ps1). A plan that replaces or deletes something stops
-# before Apply unless the run allows it. Reference: CI/CD design, "Test deployment".
+# before Apply unless the run allows it. With preview (pull request preview, preview.yml) the bundle's
+# deploy/ and infra/ are replaced by those of main and nothing is planned or applied: the Outputs step
+# reads the current state, then only the code of the bundle is deployed. Reference: CI/CD design,
+# "Test deployment" and "Pull request preview".
 name: deploy
 
 on:
@@ -20,6 +23,14 @@ on:
         description: Apply even if the plan replaces or deletes resources (read the plan first)
         type: boolean
         default: false
+      preview:
+        description: Deploy only the code, with deploy scripts and infrastructure from main (pull request preview)
+        type: boolean
+        default: false
+    outputs:
+      web-url:
+        description: Address of the web app
+        value: ${{ jobs.deploy.outputs.web-url }}
 
 permissions:
   contents: read
@@ -36,6 +47,8 @@ jobs:
     concurrency:
       group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
+    outputs:
+      web-url: ${{ steps.url.outputs.web-url }}
     env:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -62,6 +75,28 @@ jobs:
             echo "::error::The bundle reports another version"; exit 1
           fi
           echo "RDG $RDG_VERSION, $(grep " rdg-$RDG_VERSION.zip" SHA256SUMS)"
+
+      # Preview: the code is the pull request's, the deploy scripts and the infrastructure are
+      # main's (this workflow runs from main), so nothing from the pull request runs with the
+      # pipeline's rights except what it deploys.
+      - uses: actions/checkout@v4
+        if: inputs.preview
+        with:
+          path: trusted
+          persist-credentials: false
+          sparse-checkout: |
+            deploy
+            infra
+
+      - name: Use the deploy scripts and infrastructure of main
+        if: inputs.preview
+        run: |
+          set -euo pipefail
+          for folder in deploy infra; do
+            rm -rf "$RUNNER_TEMP/rdg-bundle/$folder"
+            cp -R "$GITHUB_WORKSPACE/trusted/$folder" "$RUNNER_TEMP/rdg-bundle/$folder"
+          done
+          echo "Deploy scripts and infrastructure from main $(git -C "$GITHUB_WORKSPACE/trusted" rev-parse --short HEAD)"
 
       - name: Settings file from the environment
         env:
@@ -90,6 +125,7 @@ jobs:
         run: Install-PSResource -Name Az.Accounts -Version '[5.0.0,6.0.0)' -TrustRepository -Scope CurrentUser
 
       - name: Plan
+        if: ${{ !inputs.preview }}
         shell: pwsh
         working-directory: ${{ runner.temp }}/rdg-work
         env:
@@ -100,10 +136,19 @@ jobs:
             -BackendResourceGroup $env:RDG_BACKEND_RESOURCE_GROUP -BackendStorageAccount $env:RDG_BACKEND_STORAGE_ACCOUNT @guard
 
       - name: Apply
+        if: ${{ !inputs.preview }}
         shell: pwsh
         working-directory: ${{ runner.temp }}/rdg-work
         run: |
           ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step Apply -SettingsFile ./settings.tfvars -Environment $env:RDG_ENVIRONMENT `
+            -BackendResourceGroup $env:RDG_BACKEND_RESOURCE_GROUP -BackendStorageAccount $env:RDG_BACKEND_STORAGE_ACCOUNT
+
+      - name: Read the outputs of the current state
+        if: inputs.preview
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        run: |
+          ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step Outputs -SettingsFile ./settings.tfvars -Environment $env:RDG_ENVIRONMENT `
             -BackendResourceGroup $env:RDG_BACKEND_RESOURCE_GROUP -BackendStorageAccount $env:RDG_BACKEND_STORAGE_ACCOUNT
 
       - name: Deploy runbooks and API
@@ -120,3 +165,11 @@ jobs:
         shell: pwsh
         working-directory: ${{ runner.temp }}/rdg-work
         run: ../rdg-bundle/deploy/Deploy-Rdg.ps1 -Step SmokeTest
+
+      - name: Address of the web app
+        id: url
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/rdg-work
+        run: |
+          $outputs = Get-Content -Raw -Path ./rdg-outputs.json | ConvertFrom-Json
+          "web-url=$($outputs.web_url.value)" >> $env:GITHUB_OUTPUT

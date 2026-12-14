@@ -94,5 +94,6 @@ nav:
       - License MIT: adr/0002-license-mit.md
       - Branching with GitHub Flow: adr/0003-branching-github-flow.md
       - AI agent authentication: adr/0004-ai-agent-authentication.md
+      - Preview pull requests on test: adr/0005-preview-pull-requests-on-test.md
   - Releases:
       - "0.1.0": releases/v0.1.0.md

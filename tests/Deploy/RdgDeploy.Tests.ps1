@@ -258,3 +258,69 @@ Describe 'Get-RdgTokenClaim' {
         { Get-RdgTokenClaim -Token 'no-dots' } | Should -Throw '*JSON Web Token*'
     }
 }
+
+Describe 'Get-RdgPreviewBlocker' {
+    It 'names the changed files under infra, deploy, bootstrap and .github' {
+        $paths = 'src/Web/src/theme.ts', 'infra/main.tf', 'deploy/Deploy-Rdg.ps1', 'bootstrap/README.md', '.github/workflows/ci.yml', 'docs/guides/20-install-guide.md'
+        Get-RdgPreviewBlocker -Path $paths | Should -Be @('.github/workflows/ci.yml', 'bootstrap/README.md', 'deploy/Deploy-Rdg.ps1', 'infra/main.tf')
+    }
+
+    It 'ignores case and backslashes and lists a file once' {
+        Get-RdgPreviewBlocker -Path 'Infra\modules\app\main.tf' | Should -Be 'Infra/modules/app/main.tf'
+        @(Get-RdgPreviewBlocker -Path 'infra/main.tf', 'infra/main.tf').Count | Should -Be 1
+    }
+
+    It 'does not block code, tests and docs, also when a name only starts like a guarded folder' {
+        @(Get-RdgPreviewBlocker -Path 'src/Api/x.ps1', 'tests/Deploy/x.Tests.ps1', 'infrastructure.md', 'docs/deploy/x.md', '').Count | Should -Be 0
+    }
+}
+
+Describe 'Get-RdgPreviewDecision' {
+    BeforeAll {
+        function New-TestPullRequest {
+            # A pull request object as GitHub returns it, with the fields the decision reads.
+            param([string] $Branch = 'claude/issue-59-20261214-2153', [string] $Repo = 'owner/rdg', [string] $State = 'open', [string] $Base = 'main')
+            [pscustomobject]@{
+                state = $State
+                base  = [pscustomobject]@{ ref = $Base }
+                head  = [pscustomobject]@{ ref = $Branch; sha = 'abc123'; repo = [pscustomobject]@{ full_name = $Repo } }
+            }
+        }
+    }
+
+    It 'previews an agent pull request after the CI run of its head' {
+        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'abc123' -ChangedPath 'src/Web/src/theme.ts'
+        $decision.Run | Should -BeTrue
+        $decision.Comment | Should -BeTrue
+    }
+
+    It 'refuses with a comment when the pull request changes guarded paths' {
+        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'abc123' -ChangedPath 'src/x.ts', 'infra/main.tf'
+        $decision.Run | Should -BeFalse
+        $decision.Comment | Should -BeTrue
+        $decision.Blocker | Should -Be @('infra/main.tf')
+    }
+
+    It 'never previews a fork, not even by hand' {
+        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest -Repo 'someone/rdg') -Repository 'owner/rdg' -Manual
+        $decision.Run | Should -BeFalse
+        $decision.Comment | Should -BeFalse
+    }
+
+    It 'skips a closed pull request and one that does not go into main' {
+        (Get-RdgPreviewDecision -PullRequest (New-TestPullRequest -State 'closed') -Repository 'owner/rdg' -Manual).Run | Should -BeFalse
+        (Get-RdgPreviewDecision -PullRequest (New-TestPullRequest -Base 'release') -Repository 'owner/rdg' -Manual).Run | Should -BeFalse
+    }
+
+    It 'previews other branches only by hand' {
+        $pr = New-TestPullRequest -Branch 'renovate/vitest-5.x'
+        (Get-RdgPreviewDecision -PullRequest $pr -Repository 'owner/rdg' -CheckedSha 'abc123').Run | Should -BeFalse
+        (Get-RdgPreviewDecision -PullRequest $pr -Repository 'owner/rdg' -Manual).Run | Should -BeTrue
+    }
+
+    It 'leaves an older commit to the CI run of the newer one' {
+        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'older'
+        $decision.Run | Should -BeFalse
+        $decision.Comment | Should -BeFalse
+    }
+}
