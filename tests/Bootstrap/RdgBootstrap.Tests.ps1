@@ -394,6 +394,98 @@ Describe 'Region access check' {
     }
 }
 
+Describe 'Connect-RdgGraph' {
+    BeforeAll {
+        function Get-FakeSignIn {
+            # Records the sign-ins; Fail makes the sign-in throw like a failed WAM sign-in.
+            param([switch] $Fail)
+            $state = [pscustomobject]@{ Calls = [System.Collections.Generic.List[object]]::new(); Fail = [bool]$Fail }
+            $connect = {
+                param($TenantId, $Scope)
+                $state.Calls.Add([pscustomobject]@{ TenantId = $TenantId; Scope = $Scope })
+                if ($state.Fail) { throw 'InteractiveBrowserCredential authentication failed: User canceled authentication.' }
+            }.GetNewClosure()
+            [pscustomobject]@{
+                State   = $state
+                Connect = $connect
+                Tenant  = '00000000-0000-0000-0000-0000000000aa'
+                Scope   = [string[]]@('Application.ReadWrite.All', 'Group.ReadWrite.All')
+            }
+        }
+    }
+
+    It 'keeps a sign-in to the tenant that holds every scope' {
+        $fake = Get-FakeSignIn
+        $context = [pscustomobject]@{ TenantId = $fake.Tenant.ToUpperInvariant(); Account = 'admin@contoso.test'; Scopes = @('openid', 'Group.ReadWrite.All', 'Application.ReadWrite.All') }
+        Connect-RdgGraph -TenantId $fake.Tenant -Scope $fake.Scope -GetContext { $context }.GetNewClosure() -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 0
+    }
+
+    It 'signs in when there is no sign-in yet' {
+        $fake = Get-FakeSignIn
+        Connect-RdgGraph -TenantId $fake.Tenant -Scope $fake.Scope -GetContext { $null } -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 1
+        $fake.State.Calls[0].TenantId | Should -BeExactly $fake.Tenant
+        ($fake.State.Calls[0].Scope -join ',') | Should -BeExactly ($fake.Scope -join ',')
+    }
+
+    It 'signs in again when the sign-in is for another tenant' {
+        $fake = Get-FakeSignIn
+        $context = [pscustomobject]@{ TenantId = '00000000-0000-0000-0000-0000000000bb'; Scopes = $fake.Scope }
+        Connect-RdgGraph -TenantId $fake.Tenant -Scope $fake.Scope -GetContext { $context }.GetNewClosure() -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 1
+    }
+
+    It 'signs in again when a scope is missing' {
+        $fake = Get-FakeSignIn
+        $context = [pscustomobject]@{ TenantId = $fake.Tenant; Scopes = @('Group.ReadWrite.All') }
+        Connect-RdgGraph -TenantId $fake.Tenant -Scope $fake.Scope -GetContext { $context }.GetNewClosure() -Connect $fake.Connect
+        $fake.State.Calls.Count | Should -Be 1
+    }
+
+    It 'says to sign in to Graph before Azure when the sign-in fails' {
+        $fake = Get-FakeSignIn -Fail
+        { Connect-RdgGraph -TenantId $fake.Tenant -Scope $fake.Scope -GetContext { $null } -Connect $fake.Connect } |
+            Should -Throw '*User canceled authentication.*sign in to Graph first*Connect-AzAccount*'
+    }
+}
+
+Describe 'Assert-RdgAzureToken' {
+    It 'asks for a token for every service and passes when all come' {
+        $asked = [System.Collections.Generic.List[string]]::new()
+        $getToken = { param($ResourceUrl) $asked.Add($ResourceUrl) }.GetNewClosure()
+        { Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net', 'https://graph.microsoft.com' -GetToken $getToken } | Should -Not -Throw
+        $asked -join ',' | Should -BeExactly 'https://vault.azure.net,https://graph.microsoft.com'
+    }
+
+    It 'says to sign in to Azure without WAM when a token fails' {
+        $getToken = { param($ResourceUrl) throw "SharedTokenCacheCredential authentication unavailable ($ResourceUrl)." }
+        { Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net' -GetToken $getToken } |
+            Should -Throw '*https://vault.azure.net*SharedTokenCacheCredential*Nothing was changed*EnableLoginByWam $false*'
+    }
+}
+
+Describe 'Initialize-RdgTenant.ps1 Exchange calls' {
+    It 'stops on every Exchange change that fails' {
+        # Exchange cmdlets live in a generated module and ignore the script's
+        # ErrorActionPreference: without -ErrorAction Stop a failed New-RoleGroup is only printed.
+        $path = Join-Path -Path $PSScriptRoot -ChildPath '../../bootstrap/Initialize-RdgTenant.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -Path $path), [ref]$null, [ref]$null)
+        $writes = @('New-ServicePrincipal', 'Remove-ServicePrincipal', 'New-RoleGroup', 'Remove-RoleGroup', 'Add-RoleGroupMember',
+            'New-ManagementRoleAssignment', 'Remove-ManagementRoleAssignment')
+        $isWrite = {
+            param($node)
+            $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -in $writes
+        }
+        $calls = @($ast.FindAll($isWrite, $true))
+        $calls.Count | Should -BeGreaterOrEqual $writes.Count
+        foreach ($call in $calls) {
+            $text = $call.Extent.Text
+            $text | Should -Match '-ErrorAction\s+Stop' -Because "$($call.GetCommandName()) must stop the run when it fails"
+        }
+    }
+}
+
 Describe 'Invoke-RdgGraphRequest' {
     It 'stops on an error the invoker only writes, such as a refused call' {
         # Invoke-MgGraphRequest reports a 403 like this, without stopping the caller.

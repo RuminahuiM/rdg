@@ -23,7 +23,7 @@ Have these ready; the steps below assume them.
 | What | Why | Notes |
 | --- | --- | --- |
 | Microsoft Entra tenant | Where the groups live | Entra ID Free is enough. Group-based assignment of the Admin and Reader roles needs Entra ID P1; without it you assign users one by one |
-| Exchange Online | Distribution lists and mail-enabled security groups | One Exchange Online Plan 1 licence switches Exchange on in a test tenant. Without it, skip Exchange in stage 2 (`-SkipExchange`) |
+| Exchange Online | Distribution lists and mail-enabled security groups | One Exchange Online Plan 1 licence switches Exchange on in a test tenant. Without it, skip Exchange in stage 2 (`-SkipExchange`). In a new tenant, run `Enable-OrganizationCustomization` once in Exchange Online PowerShell (`Connect-ExchangeOnline`); it can take up to an hour to apply, and stage 2 checks it |
 | Azure subscription | All RDG resources | Pay-as-you-go is fine; expect about USD 26–27 per month. The settings file creates a budget alert |
 | Azure DevOps project | The deploy pipeline | A free organisation works; you need rights to create service connections and environments |
 | Your roles | Running the bootstrap scripts | Owner on the subscription (stage 1). Global Administrator, or Privileged Role + Application + Exchange Administrator (stage 2) |
@@ -136,12 +136,18 @@ What to expect after the first run:
 
 Stage 2 does everything in Entra ID and Exchange that the pipeline is deliberately not allowed to do. Run it once the first pipeline run is through, as Global Administrator (or Privileged Role + Application + Exchange Administrator), signed in to Azure with Owner on the RDG resource group.
 
+Open a new PowerShell window (not as administrator). Sign in to Microsoft Graph first, then to Azure without the Windows sign-in broker (WAM):
+
 ```powershell
+Connect-MgGraph -TenantId <tenant ID> -NoWelcome -Scopes Application.ReadWrite.All, AppRoleAssignment.ReadWrite.All, DelegatedPermissionGrant.ReadWrite.All, Group.ReadWrite.All
+Update-AzConfig -EnableLoginByWam $false -Scope Process
 Connect-AzAccount -Tenant <tenant ID>
 ./bootstrap/Initialize-RdgTenant.ps1 -SubscriptionId <subscription ID> -SettingsFile ./settings/test.tfvars
 ```
 
-Two sign-in windows follow: Microsoft Graph (consent once to the scopes it asks for) and Exchange Online. Add `-SkipExchange` if the tenant has no Exchange Online yet, and rerun without it later.
+Why this order: on Windows, Az, Microsoft Graph and Exchange Online each bring their own sign-in libraries, and only one of them can sign in through WAM in a PowerShell session. Graph signs in through WAM; Az (`-Scope Process` applies to this window only) and Exchange sign in through the browser. Signed in the other way round, either the Graph sign-in fails with "User canceled authentication" or Azure can't get tokens later ("SharedTokenCacheCredential authentication unavailable"); the script checks both before it changes anything.
+
+The script keeps your Graph sign-in. Consent once to the scopes Graph asks for. The Exchange Online sign-in opens in the browser during the run. Add `-SkipExchange` if the tenant has no Exchange Online yet, and rerun without it later.
 
 What it does, in order:
 
@@ -270,7 +276,9 @@ The settings file holds only what Azure needs to know. Organisation settings suc
 | Web app shows "Access denied" | Your account has no RDG role | Add yourself to the Admin group, or assign the role directly (step 5) |
 | Sign-in error page from Static Web Apps | `signin_client_id` empty, certificate missing, or the redirect URI is wrong | Rerun stage 2, then the pipeline |
 | Stage 2: "identity ... doesn't exist" | The first pipeline run didn't finish | Run the pipeline first |
+| Stage 2 stops at the Graph sign-in ("User canceled authentication", although you signed in), or says Azure can't get a token ("SharedTokenCacheCredential authentication unavailable") | Az and Graph both signed in through WAM in the same session, or the window runs as administrator | New window, not as administrator, and the order of step 5: Graph, then Azure without WAM. Nothing was changed |
 | Stage 2 warns about assigning a group | No Entra ID P1 | Assign users directly (step 5) |
+| Stage 2: "Exchange Online is not ready for custom role groups yet", or New-RoleGroup asks for `Enable-OrganizationCustomization` | A new tenant whose Exchange organization isn't customizable yet, or the change isn't applied yet | Run `Enable-OrganizationCustomization` once (see "Before you start"), wait up to an hour, rerun stage 2 |
 | Sync-ExchangeGroups fails to connect | Stage 2 ran with `-SkipExchange`, or no Exchange Online licence | Rerun stage 2 without `-SkipExchange` |
 
 For alerts after the install, see the Alert Guide.

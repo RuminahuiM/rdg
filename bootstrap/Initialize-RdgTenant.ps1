@@ -7,8 +7,13 @@
     Run by a person after the first pipeline run, signed in to Azure (Connect-AzAccount) with
     Owner or User Access Administrator on the RDG resource group, and able to sign in to Graph
     and Exchange as Global Administrator, or as Privileged Role + Application + Exchange
-    Administrator. Idempotent: a rerun adds what is missing and, when access_mode changed,
-    removes the write grants. It
+    Administrator. On Windows only one of Az, Graph and Exchange Online can sign in through WAM in
+    a session: sign in to Graph first (Connect-MgGraph with the four scopes below), then to Azure
+    without WAM (Update-AzConfig -EnableLoginByWam $false -Scope Process; Connect-AzAccount). The
+    script keeps that Graph sign-in, checks that Azure can still get tokens before it changes
+    anything, and signs in to Exchange through the browser (-DisableWAM).
+    Idempotent: a rerun adds what is missing and, when access_mode changed, removes the write
+    grants. It
       1. grants the Microsoft Graph application permissions of engine, api and maintenance
          (read-only installations: the engine gets read permissions only),
       2. grants Exchange.ManageAsApp to the engine, registers it in Exchange Online and creates
@@ -143,9 +148,12 @@ if (-not $Remove) {
     }
 }
 
-Connect-MgGraph -TenantId $tenantId -NoWelcome -Scopes @(
+# Keeps a Graph sign-in made before Connect-AzAccount (see Connect-RdgGraph).
+Connect-RdgGraph -TenantId $tenantId -Scope @(
     'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'DelegatedPermissionGrant.ReadWrite.All', 'Group.ReadWrite.All'
 )
+# The certificate step needs Azure tokens for Key Vault and Graph; check them before the first change.
+if (-not $Remove) { Assert-RdgAzureToken -ResourceUrl 'https://vault.azure.net', 'https://graph.microsoft.com' }
 $graphSp = Get-RdgServicePrincipal -AppId '00000003-0000-0000-c000-000000000000'
 if (-not $graphSp) { throw 'Could not read the Microsoft Graph service principal (sign-in not finished or no connection to graph.microsoft.com). Nothing was changed; run again.' }
 $exchangeSp = Get-RdgServicePrincipal -AppId '00000002-0000-0ff1-ce00-000000000000'
@@ -172,29 +180,37 @@ if ($exchangeSp -and $identity.engine) {
 if (-not $SkipExchange) {
     Write-Step "Exchange role group $($names.ExchangeRoleGroup)"
     Import-Module -Name ExchangeOnlineManagement -MinimumVersion 3.10.1
-    $exchange = @{ ShowBanner = $false }
+    # Without WAM: Graph signed in through WAM in this session, and a second WAM sign-in fails.
+    $exchange = @{ ShowBanner = $false; DisableWAM = $true }
     if ($TenantDomain) { $exchange.Organization = $TenantDomain }
     Connect-ExchangeOnline @exchange
     try {
+        # A new tenant refuses custom role groups until its organization is "hydrated". That is a
+        # one-time, tenant-wide change, so the script asks for it instead of making it.
+        if (-not $Remove -and (Get-OrganizationConfig).IsDehydrated) {
+            throw ('Exchange Online is not ready for custom role groups yet (new tenant). Run Enable-OrganizationCustomization ' +
+                'once in Exchange Online PowerShell, wait up to an hour, then run stage 2 again. Nothing in Exchange was changed.')
+        }
         $group = Get-RoleGroup -Identity $names.ExchangeRoleGroup -ErrorAction SilentlyContinue
         $engineObjectId = if ($identity.engine) { $identity.engine.PrincipalId } else { $null }
         $exchangeSpObject = if ($engineObjectId) { Get-ServicePrincipal -Identity $engineObjectId -ErrorAction SilentlyContinue } else { $null }
         if ($Remove) {
             if ($group -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, 'Remove Exchange role group')) {
-                Remove-RoleGroup -Identity $names.ExchangeRoleGroup -BypassSecurityGroupManagerCheck -Confirm:$false
+                Remove-RoleGroup -Identity $names.ExchangeRoleGroup -BypassSecurityGroupManagerCheck -Confirm:$false -ErrorAction Stop
             }
             if ($exchangeSpObject -and $PSCmdlet.ShouldProcess($names.ExchangeSpName, 'Remove Exchange service principal')) {
-                Remove-ServicePrincipal -Identity $engineObjectId -Confirm:$false
+                Remove-ServicePrincipal -Identity $engineObjectId -Confirm:$false -ErrorAction Stop
             }
         } else {
             if (-not $exchangeSpObject -and $PSCmdlet.ShouldProcess($names.ExchangeSpName, 'Register the engine in Exchange Online')) {
                 $exchangeSpObject = Invoke-WithRetry -What 'New-ServicePrincipal' -Action {
-                    New-ServicePrincipal -AppId $identity.engine.ClientId -ObjectId $identity.engine.PrincipalId -DisplayName $names.ExchangeSpName
+                    New-ServicePrincipal -AppId $identity.engine.ClientId -ObjectId $identity.engine.PrincipalId -DisplayName $names.ExchangeSpName -ErrorAction Stop
                 }
             }
             $roles = Get-RdgExchangeRole -AccessMode $AccessMode
             if (-not $group -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, "Create role group ($($roles -join ', '))")) {
-                $group = New-RoleGroup -Name $names.ExchangeRoleGroup -Roles $roles `
+                # Exchange cmdlets ignore the script's ErrorActionPreference, hence -ErrorAction Stop on every change.
+                $group = New-RoleGroup -Name $names.ExchangeRoleGroup -Roles $roles -ErrorAction Stop `
                     -Description 'RDG engine: the only member is the engine managed identity. Managed by bootstrap/Initialize-RdgTenant.ps1.'
             }
             if ($group) {
@@ -202,13 +218,13 @@ if (-not $SkipExchange) {
                 $allRoles = Get-RdgExchangeRole -AccessMode read-write
                 foreach ($role in $roles) {
                     if (@($assigned | Where-Object { [string]$_.Role -eq $role }).Count -eq 0 -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, "Add role $role")) {
-                        [void](New-ManagementRoleAssignment -SecurityGroup $names.ExchangeRoleGroup -Role $role)
+                        [void](New-ManagementRoleAssignment -SecurityGroup $names.ExchangeRoleGroup -Role $role -ErrorAction Stop)
                     }
                 }
                 foreach ($assignment in $assigned) {
                     if ([string]$assignment.Role -in $allRoles -and [string]$assignment.Role -notin $roles -and
                         $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, "Remove role $($assignment.Role)")) {
-                        Remove-ManagementRoleAssignment -Identity $assignment.Identity -Confirm:$false
+                        Remove-ManagementRoleAssignment -Identity $assignment.Identity -Confirm:$false -ErrorAction Stop
                     }
                 }
                 if ($exchangeSpObject -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, 'Add the engine as member')) {

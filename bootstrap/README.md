@@ -46,12 +46,21 @@ It prints the service connection values, the backend settings and `state_key_vau
 
 ## Stage 2: tenant
 
+In a new window, sign in to Microsoft Graph first, then to Azure without WAM. On Windows only
+one of Az, Graph and Exchange Online can sign in through the Windows sign-in broker (WAM) in a
+session; the other way round, the Graph sign-in fails with "User canceled authentication" or
+Azure can't get tokens later. The script keeps the Graph sign-in you made and checks the Azure
+tokens before it changes anything.
+
 ```powershell
+Connect-MgGraph -TenantId <tenant ID> -NoWelcome -Scopes Application.ReadWrite.All, AppRoleAssignment.ReadWrite.All, DelegatedPermissionGrant.ReadWrite.All, Group.ReadWrite.All
+Update-AzConfig -EnableLoginByWam $false -Scope Process
+Connect-AzAccount -Tenant <tenant ID>
 ./bootstrap/Initialize-RdgTenant.ps1 -SubscriptionId <id> -SettingsFile ./rdg-prod.tfvars
 ```
 
-Signs in to Microsoft Graph and Exchange Online (you are asked to consent to the Graph scopes it
-needs once). Then it
+Signs in to Exchange Online through the browser (and to Microsoft Graph, if you aren't signed in
+with these scopes yet; you are asked to consent to them once). Then it
 
 - grants the Graph application permissions of engine, api and maintenance for `access_mode`
   (read-only: the engine can't write groups),
@@ -68,7 +77,9 @@ needs once). Then it
 - prints `signin_client_id`, `admin_group_id` and `reader_group_id` for the settings file.
 
 Rerun it after changing `access_mode`; it adds or removes the write grants. `-SkipExchange`
-leaves Exchange out for a tenant without Exchange Online yet.
+leaves Exchange out for a tenant without Exchange Online yet. A new tenant refuses custom role
+groups until `Enable-OrganizationCustomization` has run once in Exchange Online (it can take up to
+an hour to apply); the script checks this and stops before changing Exchange.
 
 Assigning groups to app roles needs Microsoft Entra ID P1. Without it the script warns, and you
 assign users directly under Enterprise applications > RDG sign-in > Users and groups.
