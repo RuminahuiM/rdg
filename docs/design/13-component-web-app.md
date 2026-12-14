@@ -70,6 +70,17 @@ The rule editor is a CodeMirror 6 field that feels like the Entra rule text box,
 - **Paste from Entra:** pasting an existing Entra rule works as is; a "Copy from Entra group" button comes in a later version.
 - **Read-only for readers.**
 
+### Rule builder
+
+Admins who do not know the rule syntax can build a simple rule by clicking. The rule field in the group form has two tabs, **Text** (the editor above, the default) and **Builder**.
+
+- **Rows:** one condition per row: property (every `String`, `Boolean` and `Date` property from `src/rules/properties.json`), operator (only those in `operatorsByType` for the property's type) and value. The value is a text field; `true` / `false` for Boolean properties; one value per line for `-in` and `-notIn`. Rows can be added and removed.
+- **Join:** all rows are joined with `-and` or all with `-or`; the admin picks which.
+- **The text stays the truth:** the builder writes the rule text into the editor below it (`src/rules/builder.ts`, `toRuleText`). Only the text is saved and validated by `POST /rules/validate`; there is no API change. In builder mode the editor is still checked but cannot be typed into. Rows without a property are left out of the text.
+- **Text to builder:** the rule text is read again (`parseRule`). A rule of one level, joined only with `-and` or only with `-or`, with operators the builder offers, opens in the builder. Any other rule (parentheses, `-not`, `-any` / `-all`, `memberOf`, `device.` properties, values that are not quoted strings, an operator not offered for the property) stays in the text editor with a short note why, and the builder never changes it. If the text changes behind the builder's back (for example a suggestion link) and no longer fits, the field returns to the text tab.
+- **Accessibility:** Fluent UI components with a label on every field (for example "Property, condition 2"), so it works with the keyboard and a screen reader. Readers see the read-only rule as before.
+- **Not in the builder:** nested groups of conditions, `-any` / `-all`, and picking groups for `memberOf`.
+
 ## Pickers
 
 Two pickers, both Fluent v9 TagPicker with async search against the API.

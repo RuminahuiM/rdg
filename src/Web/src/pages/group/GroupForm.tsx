@@ -36,7 +36,8 @@ import { PageHeader, Section, useUiStyles } from '../../components/ui';
 import { ApproveDialog } from '../../dialogs/ApproveDialog';
 import { ConflictDialog } from '../../dialogs/ConflictDialog';
 import { DeleteDialog } from '../../dialogs/DeleteDialog';
-import { RuleEditor, type ValidationState } from '../../rules/RuleEditor';
+import { type ValidationState } from '../../rules/RuleEditor';
+import { RuleInput } from '../../rules/RuleInput';
 import { atWhen, shortName } from '../../format';
 import { t } from '../../strings/en';
 import { useGroupStyles as useStyles } from './styles';
@@ -426,7 +427,7 @@ export function GroupForm({ definition, settings }: { definition: Definition | u
               name="rule"
               control={control}
               render={({ field }) => (
-                <RuleEditor
+                <RuleInput
                   value={field.value}
                   onChange={field.onChange}
                   groupType={values.groupType}
