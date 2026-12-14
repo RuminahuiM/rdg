@@ -23,7 +23,7 @@ Have these ready; the steps below assume them.
 | What | Why | Notes |
 | --- | --- | --- |
 | Microsoft Entra tenant | Where the groups live | Entra ID Free is enough. Group-based assignment of the Admin and Reader roles needs Entra ID P1; without it you assign users one by one |
-| Exchange Online | Distribution lists and mail-enabled security groups | One Exchange Online Plan 1 licence switches Exchange on in a test tenant. Without it, skip Exchange in stage 2 (`-SkipExchange`) |
+| Exchange Online | Distribution lists and mail-enabled security groups | One Exchange Online Plan 1 licence switches Exchange on in a test tenant. Without it, skip Exchange in stage 2 (`-SkipExchange`). In a new tenant, run `Enable-OrganizationCustomization` once in Exchange Online PowerShell (`Connect-ExchangeOnline`); it can take up to an hour to apply, and stage 2 checks it |
 | Azure subscription | All RDG resources | Pay-as-you-go is fine; expect about USD 26–27 per month. The settings file creates a budget alert |
 | Azure DevOps project | The deploy pipeline | A free organisation works; you need rights to create service connections and environments |
 | Your roles | Running the bootstrap scripts | Owner on the subscription (stage 1). Global Administrator, or Privileged Role + Application + Exchange Administrator (stage 2) |
@@ -275,6 +275,7 @@ The settings file holds only what Azure needs to know. Organisation settings suc
 | Stage 2: "identity ... doesn't exist" | The first pipeline run didn't finish | Run the pipeline first |
 | Stage 2 stops at the Graph sign-in: "User canceled authentication", although you signed in | `Connect-AzAccount` ran before the Graph sign-in in the same session, or the window runs as administrator | New window, not as administrator: `Connect-MgGraph` first, then `Connect-AzAccount`, then rerun (step 5). Nothing was changed |
 | Stage 2 warns about assigning a group | No Entra ID P1 | Assign users directly (step 5) |
+| Stage 2: "Exchange Online is not ready for custom role groups yet", or New-RoleGroup asks for `Enable-OrganizationCustomization` | A new tenant whose Exchange organization isn't customizable yet, or the change isn't applied yet | Run `Enable-OrganizationCustomization` once (see "Before you start"), wait up to an hour, rerun stage 2 |
 | Sync-ExchangeGroups fails to connect | Stage 2 ran with `-SkipExchange`, or no Exchange Online licence | Rerun stage 2 without `-SkipExchange` |
 
 For alerts after the install, see the Alert Guide.

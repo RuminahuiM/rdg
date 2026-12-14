@@ -180,25 +180,32 @@ if (-not $SkipExchange) {
     if ($TenantDomain) { $exchange.Organization = $TenantDomain }
     Connect-ExchangeOnline @exchange
     try {
+        # A new tenant refuses custom role groups until its organization is "hydrated". That is a
+        # one-time, tenant-wide change, so the script asks for it instead of making it.
+        if (-not $Remove -and (Get-OrganizationConfig).IsDehydrated) {
+            throw ('Exchange Online is not ready for custom role groups yet (new tenant). Run Enable-OrganizationCustomization ' +
+                'once in Exchange Online PowerShell, wait up to an hour, then run stage 2 again. Nothing in Exchange was changed.')
+        }
         $group = Get-RoleGroup -Identity $names.ExchangeRoleGroup -ErrorAction SilentlyContinue
         $engineObjectId = if ($identity.engine) { $identity.engine.PrincipalId } else { $null }
         $exchangeSpObject = if ($engineObjectId) { Get-ServicePrincipal -Identity $engineObjectId -ErrorAction SilentlyContinue } else { $null }
         if ($Remove) {
             if ($group -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, 'Remove Exchange role group')) {
-                Remove-RoleGroup -Identity $names.ExchangeRoleGroup -BypassSecurityGroupManagerCheck -Confirm:$false
+                Remove-RoleGroup -Identity $names.ExchangeRoleGroup -BypassSecurityGroupManagerCheck -Confirm:$false -ErrorAction Stop
             }
             if ($exchangeSpObject -and $PSCmdlet.ShouldProcess($names.ExchangeSpName, 'Remove Exchange service principal')) {
-                Remove-ServicePrincipal -Identity $engineObjectId -Confirm:$false
+                Remove-ServicePrincipal -Identity $engineObjectId -Confirm:$false -ErrorAction Stop
             }
         } else {
             if (-not $exchangeSpObject -and $PSCmdlet.ShouldProcess($names.ExchangeSpName, 'Register the engine in Exchange Online')) {
                 $exchangeSpObject = Invoke-WithRetry -What 'New-ServicePrincipal' -Action {
-                    New-ServicePrincipal -AppId $identity.engine.ClientId -ObjectId $identity.engine.PrincipalId -DisplayName $names.ExchangeSpName
+                    New-ServicePrincipal -AppId $identity.engine.ClientId -ObjectId $identity.engine.PrincipalId -DisplayName $names.ExchangeSpName -ErrorAction Stop
                 }
             }
             $roles = Get-RdgExchangeRole -AccessMode $AccessMode
             if (-not $group -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, "Create role group ($($roles -join ', '))")) {
-                $group = New-RoleGroup -Name $names.ExchangeRoleGroup -Roles $roles `
+                # Exchange cmdlets ignore the script's ErrorActionPreference, hence -ErrorAction Stop on every change.
+                $group = New-RoleGroup -Name $names.ExchangeRoleGroup -Roles $roles -ErrorAction Stop `
                     -Description 'RDG engine: the only member is the engine managed identity. Managed by bootstrap/Initialize-RdgTenant.ps1.'
             }
             if ($group) {
@@ -206,13 +213,13 @@ if (-not $SkipExchange) {
                 $allRoles = Get-RdgExchangeRole -AccessMode read-write
                 foreach ($role in $roles) {
                     if (@($assigned | Where-Object { [string]$_.Role -eq $role }).Count -eq 0 -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, "Add role $role")) {
-                        [void](New-ManagementRoleAssignment -SecurityGroup $names.ExchangeRoleGroup -Role $role)
+                        [void](New-ManagementRoleAssignment -SecurityGroup $names.ExchangeRoleGroup -Role $role -ErrorAction Stop)
                     }
                 }
                 foreach ($assignment in $assigned) {
                     if ([string]$assignment.Role -in $allRoles -and [string]$assignment.Role -notin $roles -and
                         $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, "Remove role $($assignment.Role)")) {
-                        Remove-ManagementRoleAssignment -Identity $assignment.Identity -Confirm:$false
+                        Remove-ManagementRoleAssignment -Identity $assignment.Identity -Confirm:$false -ErrorAction Stop
                     }
                 }
                 if ($exchangeSpObject -and $PSCmdlet.ShouldProcess($names.ExchangeRoleGroup, 'Add the engine as member')) {

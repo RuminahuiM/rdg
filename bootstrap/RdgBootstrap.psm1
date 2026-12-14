@@ -546,9 +546,9 @@ function Connect-RdgGraph {
     try {
         & $Connect $TenantId $Scope
     } catch {
-        $hint = 'On Windows this happens when Connect-AzAccount ran first in the same PowerShell session. ' +
+        $hint = ('On Windows this happens when Connect-AzAccount ran first in the same PowerShell session. ' +
             'Open a new window (not as administrator), sign in to Graph first with ' +
-            "Connect-MgGraph -TenantId $TenantId -Scopes $($Scope -join ', '), then run Connect-AzAccount and this script again."
+            "Connect-MgGraph -TenantId $TenantId -Scopes $($Scope -join ', '), then run Connect-AzAccount and this script again.")
         throw "Sign-in to Microsoft Graph failed: $($_.Exception.Message) $hint"
     }
 }

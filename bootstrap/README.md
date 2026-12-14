@@ -74,7 +74,9 @@ yet; you are asked to consent to them once). Then it
 - prints `signin_client_id`, `admin_group_id` and `reader_group_id` for the settings file.
 
 Rerun it after changing `access_mode`; it adds or removes the write grants. `-SkipExchange`
-leaves Exchange out for a tenant without Exchange Online yet.
+leaves Exchange out for a tenant without Exchange Online yet. A new tenant refuses custom role
+groups until `Enable-OrganizationCustomization` has run once in Exchange Online (it can take up to
+an hour to apply); the script checks this and stops before changing Exchange.
 
 Assigning groups to app roles needs Microsoft Entra ID P1. Without it the script warns, and you
 assign users directly under Enterprise applications > RDG sign-in > Users and groups.
