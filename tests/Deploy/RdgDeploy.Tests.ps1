@@ -277,7 +277,7 @@ Describe 'Get-RdgPreviewBlocker' {
 
 Describe 'Get-RdgPreviewDecision' {
     BeforeAll {
-        function New-TestPullRequest {
+        function Get-TestPullRequest {
             # A pull request object as GitHub returns it, with the fields the decision reads.
             param([string] $Branch = 'claude/issue-59-20261214-2153', [string] $Repo = 'owner/rdg', [string] $State = 'open', [string] $Base = 'main')
             [pscustomobject]@{
@@ -289,37 +289,37 @@ Describe 'Get-RdgPreviewDecision' {
     }
 
     It 'previews an agent pull request after the CI run of its head' {
-        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'abc123' -ChangedPath 'src/Web/src/theme.ts'
+        $decision = Get-RdgPreviewDecision -PullRequest (Get-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'abc123' -ChangedPath 'src/Web/src/theme.ts'
         $decision.Run | Should -BeTrue
         $decision.Comment | Should -BeTrue
     }
 
     It 'refuses with a comment when the pull request changes guarded paths' {
-        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'abc123' -ChangedPath 'src/x.ts', 'infra/main.tf'
+        $decision = Get-RdgPreviewDecision -PullRequest (Get-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'abc123' -ChangedPath 'src/x.ts', 'infra/main.tf'
         $decision.Run | Should -BeFalse
         $decision.Comment | Should -BeTrue
         $decision.Blocker | Should -Be @('infra/main.tf')
     }
 
     It 'never previews a fork, not even by hand' {
-        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest -Repo 'someone/rdg') -Repository 'owner/rdg' -Manual
+        $decision = Get-RdgPreviewDecision -PullRequest (Get-TestPullRequest -Repo 'someone/rdg') -Repository 'owner/rdg' -Manual
         $decision.Run | Should -BeFalse
         $decision.Comment | Should -BeFalse
     }
 
     It 'skips a closed pull request and one that does not go into main' {
-        (Get-RdgPreviewDecision -PullRequest (New-TestPullRequest -State 'closed') -Repository 'owner/rdg' -Manual).Run | Should -BeFalse
-        (Get-RdgPreviewDecision -PullRequest (New-TestPullRequest -Base 'release') -Repository 'owner/rdg' -Manual).Run | Should -BeFalse
+        (Get-RdgPreviewDecision -PullRequest (Get-TestPullRequest -State 'closed') -Repository 'owner/rdg' -Manual).Run | Should -BeFalse
+        (Get-RdgPreviewDecision -PullRequest (Get-TestPullRequest -Base 'release') -Repository 'owner/rdg' -Manual).Run | Should -BeFalse
     }
 
     It 'previews other branches only by hand' {
-        $pr = New-TestPullRequest -Branch 'renovate/vitest-5.x'
+        $pr = Get-TestPullRequest -Branch 'renovate/vitest-5.x'
         (Get-RdgPreviewDecision -PullRequest $pr -Repository 'owner/rdg' -CheckedSha 'abc123').Run | Should -BeFalse
         (Get-RdgPreviewDecision -PullRequest $pr -Repository 'owner/rdg' -Manual).Run | Should -BeTrue
     }
 
     It 'leaves an older commit to the CI run of the newer one' {
-        $decision = Get-RdgPreviewDecision -PullRequest (New-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'older'
+        $decision = Get-RdgPreviewDecision -PullRequest (Get-TestPullRequest) -Repository 'owner/rdg' -CheckedSha 'older'
         $decision.Run | Should -BeFalse
         $decision.Comment | Should -BeFalse
     }
