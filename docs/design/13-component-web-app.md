@@ -108,7 +108,7 @@ Every screen handles these states the same way, so nothing ever shows a blank pa
 
 - **Accessibility:** Fluent components are keyboard and screen-reader ready; status badges always carry text, never colour alone.
 - **Language:** English only; no translations planned, since the audience is admins. Strings still live in one file, which keeps wording consistent.
-- **Theme:** light and dark follow the operating system, using Fluent's web light and dark themes.
+- **Theme:** light and dark follow the operating system, using Fluent's web light and dark themes with a changed accent. The accent is the dark yellow brand colour `#E3A400` (`src/theme.ts`). Yellow surfaces (primary buttons, the selected navigation entry) carry dark text (`#1F1600`), because white on yellow is too weak. Links and other accent-coloured text use a darker shade of the yellow in the light theme and a lighter one in the dark theme, so they reach 4.5:1 (WCAG 2.1 AA) on the page background. Status and neutral colours are Fluent's own. A test checks the contrast pairs.
 - **Layout:** desktop first (1280 px and up); usable on a tablet; no phone layout in the MVP.
 - **Tests:** Vitest and Testing Library for components; Playwright end-to-end tests against a mocked API (MSW) for the main flows: create group, preview, save, conflict, approve, pause.
 
