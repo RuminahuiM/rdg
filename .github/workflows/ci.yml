@@ -133,7 +133,7 @@ jobs:
 
       - uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.12.6
+          tofu_version: v1.13.14
           tofu_wrapper: false
 
       - uses: terraform-linters/setup-tflint@v4
